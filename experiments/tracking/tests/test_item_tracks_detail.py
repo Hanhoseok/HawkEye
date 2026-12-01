@@ -1,7 +1,8 @@
 """선반 카메라의 상품 상자도 물건 단위로 따라가 같은 장부에 넣는다 (fusion.item_tracks_detail, 후속 74).
 
 기준은 전체 카메라와 같다 (물건의 시작과 끝은 선반). 두 카메라가 본 것은 한 장부로 묶는다:
-같은 손님의 물건은 본 순서대로 같은 물건이고, 개수는 더 많이 본 카메라의 개수다.
+같은 손님의 물건을 두 카메라가 **같은 시각에 함께 봤고** 읽힌 손(왼 · 오른 손목)이 어긋나지 않으면 같은 물건이다 (후속 86).
+다른 때에 본 것은 같은 물건인지 모른다 — 따로 세고, 뒤에 함께 보이면 그때 하나로 합친다.
 '선반 위에 있다'는 선반 자리(네모 + 여유)가 아니라 물건이 놓여 있던 자리와 겹치는지로 따진다.
 """
 
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from src.core.config import FusionConfig  # noqa: E402
-from src.fusion.item_tracks import ON_PLACE, ItemTracker, covered  # noqa: E402
+from src.fusion.item_tracks import ON_PLACE, ItemTracker, covered, wrist_side  # noqa: E402
 from src.fusion.overview_count import OverviewCounter, iou, places_of  # noqa: E402
 from test_item_tracks import OUT, P, REGION, SHELF, Run, box, feed  # noqa: E402
 from test_overview_count import STEP  # noqa: E402
@@ -52,6 +53,32 @@ def pick_on_overview(judge, run: Run, name: str = "cantata", y: float = 650) -> 
     feed(judge, run, [box(name, (SHELF[0], y))], times=6)
     for x, _ in OUT:
         feed(judge, run, [box(name, (x, y))])
+
+
+def feed_both(judge, run: Run, overview: list, shelf: list, times: int = 1, people: list | None = None,
+              shelf_people: list | None = None) -> None:
+    """두 카메라의 같은 시각 한 장면."""
+    for _ in range(times):
+        judge.items.update(run.ms, overview, [P] if people is None else people, REGION)
+        judge.items_detail.update(run.ms, shelf, [D] if shelf_people is None else shelf_people, REGION)
+        judge._item_wait += judge.items_detail.fresh()
+        judge._count_held(frame_at(run.ms))
+        run.ms += STEP
+
+
+def pick_on_both(judge, run: Run, name: str = "cantata", y: float = 650, shelf_name: str | None = None, **people) -> None:
+    """두 카메라가 같은 물건이 선반에서 나오는 것을 함께 본다."""
+    other = shelf_name or name
+    feed_both(judge, run, [box(name, (SHELF[0], y))], [box(other, (SHELF[0], y))], times=6, **people)
+    for x, _ in OUT:
+        feed_both(judge, run, [box(name, (x, y))], [box(other, (x, y))], **people)
+
+
+def with_wrists(pid: int, left: tuple[float, float], right: tuple[float, float]) -> tuple:
+    """손목 둘이 보이는 사람 (COCO 9 = 왼 손목, 10 = 오른 손목)."""
+    kp = [[0.0, 0.0, 0.0] for _ in range(17)]
+    kp[9], kp[10] = [left[0], left[1], 0.9], [right[0], right[1], 0.9]
+    return (pid, P[1], kp)
 
 
 # ---------------------------------------------------------------------- 선반 위 = 물건이 놓여 있던 자리
@@ -136,22 +163,71 @@ def test_item_only_the_shelf_camera_saw_is_counted():
 
 def test_same_item_seen_by_both_cameras_is_one_item():
     judge, risk = two_cameras()
-    run = Run()
-    pick_on_overview(judge, run)
-    pick_on_shelf_camera(judge, run)                          # 같은 손님의 첫 물건을 선반 카메라도 봤다
+    pick_on_both(judge, Run())                                # 같은 손님의 첫 물건을 두 카메라가 같은 시각에 봤다
     assert risk.book.customers[1].taken == 1
     assert [(h["counted"], h["cam"]) for h in judge.held] == [(True, "both")]
+
+
+def test_item_the_other_camera_saw_at_another_time_is_not_bound():
+    # 4차 N03: 선반 카메라가 6초에 센 것(마우스)에, 전체 카메라가 10초에 본 칸타타가 '본 순서'로 묶였다 — 함께 본 적이 없다
+    judge, risk = two_cameras()
+    run = Run()
+    pick_on_shelf_camera(judge, run, "donggwaru")
+    feed_shelf(judge, run, [], times=30)                      # 선반 카메라에서 그 물건이 안 보이게 됐다
+    pick_on_overview(judge, run, "cantata", y=720)
+    assert risk.book.customers[1].taken == 2
+    assert [(h["name"], h["cam"]) for h in judge.held] == [("donggwaru", "detail"), ("cantata", "overview")]
+
+
+def test_items_counted_apart_become_one_when_both_cameras_see_them_together():
+    judge, risk = two_cameras()
+    run = Run()
+    pick_on_overview(judge, run)                              # 전체 카메라만 봤다
+    pick_on_shelf_camera(judge, run)                          # 선반 카메라가 뒤에 따로 봤다 — 같은 물건인지 아직 모른다
+    assert risk.book.customers[1].taken == 2
+    held = [box("cantata", (1150, 650))]
+    feed_both(judge, run, held, held, times=3)
+    assert risk.book.customers[1].taken == 2                  # 함께 본 장면이 아직 모자란다 (바로 앞 장면까지 쳐서 4장면)
+    feed_both(judge, run, held, held)
+    assert risk.book.customers[1].taken == 1                  # 다섯 장면을 함께 봤다 — 한 물건이다
+    assert [(h["counted"], h["cam"]) for h in judge.held] == [(True, "both"), (False, "detail")]
+    assert judge.held[1]["why"].startswith("다른 카메라가 센 물건과 같은 물건") and judge.held[1]["until_ms"] is not None
+    for at in BACK:
+        feed_both(judge, run, [box("cantata", at)], [box("cantata", at)])
+    assert risk.book.customers[1].taken == 0                  # 합친 뒤에는 한 줄이다 — 두 카메라가 놓는 것을 보면 끝난다
+
+
+def test_wrist_side_is_the_nearer_wrist_or_unknown():
+    item = box("cantata", (1150, 650))
+    assert wrist_side(item, with_wrists(1, (1160, 660), (900, 400))[2], 1.5) == "L"
+    assert wrist_side(item, with_wrists(1, (900, 400), (1160, 660))[2], 1.5) == "R"
+    assert wrist_side(item, with_wrists(1, (1160, 660), (1140, 640))[2], 1.5) is None    # 두 손목이 다 가깝다 — 못 가른다
+    assert wrist_side(item, with_wrists(1, (900, 400), (900, 500))[2], 1.5) is None      # 닿는 손목이 없다
+    assert wrist_side(item, None, 1.5) is None
+
+
+def test_items_seen_together_in_different_hands_are_two_items():
+    judge, risk = two_cameras()
+    left = with_wrists(1, (1160, 660), (900, 400))            # 전체 카메라: 왼손에 든 것으로 읽힌다
+    right = (11, P[1], with_wrists(1, (900, 400), (1160, 660))[2])   # 선반 카메라: 오른손
+    pick_on_both(judge, Run(), people=[left], shelf_people=[right])
+    assert risk.book.customers[1].taken == 2
+    judge, risk = two_cameras()
+    pick_on_both(judge, Run(), people=[left], shelf_people=[(11, P[1], left[2])])   # 두 카메라 모두 왼손
+    assert risk.book.customers[1].taken == 1
 
 
 def test_count_is_the_larger_of_the_two_cameras():
     judge, risk = two_cameras()
     run = Run()
-    pick_on_overview(judge, run)
-    pick_on_shelf_camera(judge, run)
+    pick_on_both(judge, run)
     pick_on_shelf_camera(judge, run, y=720)                   # 선반 카메라만 본 둘째 물건
     assert risk.book.customers[1].taken == 2
     assert [h["cam"] for h in judge.held] == ["both", "detail"]
-    pick_on_overview(judge, run, y=720)                       # 전체 카메라가 뒤늦게 둘째를 봐도 그 물건이다
+    second = [box("cantata", (1150, 720))]                    # 선반 카메라는 둘째를 계속 본다
+    feed_both(judge, run, [box("cantata", (SHELF[0], 720))], second, times=6)
+    for x, _ in OUT:
+        feed_both(judge, run, [box("cantata", (x, 720))], second)   # 전체 카메라가 뒤늦게 둘째를 함께 봤다 — 그 물건이다
     assert risk.book.customers[1].taken == 2 and [h["cam"] for h in judge.held] == ["both", "both"]
 
 
@@ -169,8 +245,7 @@ def test_items_of_different_customers_are_not_bound():
 def test_kind_is_what_both_cameras_read_most():
     judge, risk = two_cameras()
     run = Run()
-    pick_on_overview(judge, run, "cantata")                   # 전체 카메라: 칸타타로 6장면
-    pick_on_shelf_camera(judge, run, "donggwaru")
+    pick_on_both(judge, run, "cantata", shelf_name="donggwaru")   # 전체 카메라: 칸타타로, 선반 카메라: 동과루로
     feed_shelf(judge, run, [box("donggwaru", (1150, 650))], times=10)   # 선반 카메라: 동과루로 훨씬 많이
     assert risk.book.customers[1].taken == 1
     assert judge.held[0]["name"] == "donggwaru" and [h.name for h in risk.book.customers[1].held] == ["donggwaru"]
@@ -183,8 +258,7 @@ def test_return_takes_the_item_back_only_when_no_camera_still_holds_it():
     # 4차 N08-1 선반 카메라: 막 꺼낸 캔이 선반 앞에 머문 것을 '놓음'으로 봤다 — 전체 카메라는 계속 들고 있는 것으로 본다
     judge, risk = two_cameras()
     run = Run()
-    pick_on_overview(judge, run)
-    pick_on_shelf_camera(judge, run)
+    pick_on_both(judge, run)
     for at in BACK:
         feed_shelf(judge, run, [box("cantata", at)])          # 선반 카메라만 도로 놓는 것을 봤다
     assert risk.book.customers[1].taken == 1 and judge.held[0]["until_ms"] is None
@@ -207,8 +281,7 @@ def test_return_of_an_item_only_one_camera_saw_takes_it_back():
 def test_camera_that_saw_a_return_binds_its_next_item_to_the_same_row():
     judge, risk = two_cameras()
     run = Run()
-    pick_on_overview(judge, run)
-    pick_on_shelf_camera(judge, run)
+    pick_on_both(judge, run)
     for at in BACK:
         feed_shelf(judge, run, [box("cantata", at)])
     pick_on_shelf_camera(judge, run)                          # 선반 카메라가 다시 든 것을 봤다 — 전체 카메라가 들고 있다고 보는 그 물건
@@ -284,8 +357,7 @@ def test_return_one_camera_saw_before_the_visit_was_handed_over_still_binds_afte
     # 4차 N08-2 선반 카메라: 막 꺼낸 캔을 '놓음'으로 봤고 (전체 카메라는 들고 있다고 봄), 방문을 넘긴 뒤 그 캔을 새로 집은 것으로 봤다
     judge, risk = two_cameras()
     run = Run(start_ms=5000.0)
-    pick_on_overview(judge, run)
-    pick_on_shelf_camera(judge, run)
+    pick_on_both(judge, run)
     for at in BACK:
         feed_shelf(judge, run, [box("cantata", at)])
     assert risk.book.customers[1].taken == 1 and judge.held[0]["left"].keys() == {"detail"}

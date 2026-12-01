@@ -32,7 +32,7 @@ from ..zones.floor import FloorMap, foot_pixel
 from ..zones.zone_map import ZoneMap
 from .cross_view import CrossViewLinker
 from .confusion import ConfusionWatch
-from .item_tracks import ItemEvent, ItemTracker
+from .item_tracks import SAME_MOMENT_MS, ItemEvent, ItemTracker
 from .overview_count import HOLD_WITHIN_MS, HolderTracker, OverviewCounter
 from .shelf_events import SensorEvent, ShelfEventFuser, TimeAxis
 
@@ -773,14 +773,79 @@ class DualJudge:
                 continue   # 이미 선반 방문의 개수로 바뀐 물건이다
             elif e.kind == "kind":
                 self._rename_item(row, book)
+        if self.items_detail is not None:
+            self._join_items(frame.pts_ms, book)
         for row in self.held:
             if row.get("cam") == "both" and row["until_ms"] is None:
                 self._rename_item(row, book)   # 두 카메라가 읽은 것을 합치면 어느 한쪽의 종류가 안 바뀌어도 많은 쪽이 바뀔 수 있다
 
+    def _seen_together(self, row: dict, cam: str, n: int) -> tuple[int, int] | None:
+        """장부의 이 줄(다른 카메라가 센 물건)과 cam 카메라의 물건 n 이 같은 물건인가 (후속 86).
+
+        두 카메라가 그 물건을 **같은 시각에 실제로 본** 장면이 '든 것으로 보는 장면 수'(min_frames) 이상이고, 그 장면들에서 읽힌 손
+        (왼 · 오른 손목)이 다른 쪽이 더 많지 않으면 같은 물건이다. 맞으면 (손이 같은 장면 − 다른 장면, 함께 본 장면), 아니면 None.
+
+        전에는 '같은 손님의 든 것 가운데 이 카메라가 아직 안 든 가장 이른 줄' = 본 순서로 묶었다. 한 카메라의 헛것 하나가 그 자리를
+        차지하면 다른 카메라의 진짜 물건이 거기에 묶였다 (4차 N03: 선반 카메라가 6.29초에 센 마우스 줄에 전체 카메라의 10.07초
+        칸타타가 묶임 — 두 카메라가 함께 본 적이 없는 것끼리). 손을 모르는 장면(손목이 안 보임 · 두 손목이 다 가까움)은
+        같다 · 다르다 어느 쪽 근거도 아니다 — 손을 하나도 못 읽었으면 시각만으로 묶는다."""
+        mine = self._tracker(cam).items[n].sights
+        together = same = diff = 0
+        for (other, m), r in self._item_rows.items():
+            if r is not row or other == cam:
+                continue
+            theirs = self._tracker(other).items[m].sights
+            k = 0
+            for ms, side in mine:
+                while k < len(theirs) and theirs[k][0] < ms - SAME_MOMENT_MS:
+                    k += 1
+                near = [(abs(t - ms), s) for t, s in theirs[k:k + 8] if abs(t - ms) <= SAME_MOMENT_MS]
+                if not near:
+                    continue
+                together += 1
+                seen = min(near, key=lambda x: x[0])[1]
+                if side is not None and seen is not None:
+                    same += side == seen
+                    diff += side != seen
+        if together < self.items.min_frames or diff > same:
+            return None
+        return same - diff, together
+
+    def _tracker(self, cam: str) -> ItemTracker:
+        return self.items if cam == "overview" else self.items_detail
+
+    def _join_items(self, now_ms: float, book) -> None:
+        """따로 센 두 줄이 같은 물건으로 드러나면 하나로 합친다 — 한 카메라씩만 든 것으로 보는 같은 손님의 두 줄을 두 카메라가
+        함께 보게 됐다 (_seen_together). 집을 때는 한 카메라만 봤고 다른 카메라는 뒤에 따로 본 물건이다 (개수 −1, 이른 줄이 남는다)."""
+        while True:
+            alone = [r for r in self.held if r.get("item") is not None and r["counted"] and r["until_ms"] is None
+                     and len(r["holding"]) == 1 and not r.get("left")]
+            best = None
+            for a in alone:
+                for (cam, n), b in self._item_rows.items():
+                    if b is a or b not in alone or cam in a["holding"] or b["holding"] != [cam] \
+                            or book.resolve(a["pid"]) != book.resolve(b["pid"]) or self._tracker(cam).items[n].returned_ms is not None:
+                        continue
+                    score = self._seen_together(a, cam, n)
+                    if score is not None and (best is None or score > best[0]):
+                        best = (score, a, b)
+            if best is None:
+                return
+            keep, gone = sorted(best[1:], key=lambda r: r["seen_ms"])
+            for key, r in self._item_rows.items():
+                if r is gone:
+                    self._item_rows[key] = keep
+            keep["holding"] += gone["holding"]
+            keep["cam"] = "both"
+            book.remove_held(gone["item"])
+            gone.update(counted=False, why=f"다른 카메라가 센 물건과 같은 물건 — {now_ms / 1000:.2f}초에 함께 봄", until_ms=now_ms, holding=[])
+            self._rename_item(keep, book)
+
     def _bind_item(self, cam: str, e: ItemEvent, book) -> dict | None:
         """이 카메라가 방금 본 물건이 장부에 이미 있는 물건인가 — ① 이 카메라가 놓았다고 봤지만 장부에 남은 물건,
-        ② 그 손님의 든 것 가운데 이 카메라가 지금 들고 있다고 보지 않는 가장 이른 줄 (다른 카메라가 센 것).
-        같은 손님의 손을 두 카메라가 보므로 본 순서대로 같은 물건이다 (개수 = 더 많이 든 것으로 보는 카메라의 개수)."""
+        ② 그 손님의 든 것 가운데 이 카메라는 안 들고 있고 **다른 카메라가 같은 시각에 함께 본** 줄 (_seen_together).
+        여럿이면 손이 같게 읽힌 장면이 가장 많은 줄. 함께 본 적이 없으면 같은 물건인지 모른다 — 새 물건으로 센다
+        (뒤에 함께 보이면 _join_items 가 합친다)."""
         rows = sorted((r for r in self.held if r.get("item") is not None and r["counted"] and r.get("end") != "놓음"
                        and book.resolve(r["pid"]) == e.pid), key=lambda r: r["seen_ms"])
         # 이 카메라가 '놓았다'고 봤지만 장부에는 남아 있는 물건이 먼저다 — 놓은 것이 아니라 잠깐 선반에 겹쳐 보인 것이다.
@@ -791,13 +856,15 @@ class DualJudge:
                 row["holding"].append(cam)
                 self._item_rows[(cam, e.item)] = row
                 return row
-        for row in rows:
-            if row["until_ms"] is None and cam not in row["holding"]:
-                self._item_rows[(cam, e.item)] = row
-                row["holding"].append(cam)
-                row["cam"] = "both"
-                self._rename_item(row, book)
-                return row
+        seen = [(score, -row["seen_ms"], k) for k, row in enumerate(rows) if row["until_ms"] is None and cam not in row["holding"]
+                for score in [self._seen_together(row, cam, e.item)] if score is not None]
+        if seen:
+            row = rows[max(seen)[2]]
+            self._item_rows[(cam, e.item)] = row
+            row["holding"].append(cam)
+            row["cam"] = "both"
+            self._rename_item(row, book)
+            return row
         return None
 
     def _rename_item(self, row: dict, book) -> None:

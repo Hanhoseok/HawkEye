@@ -66,6 +66,9 @@ NESTED = 0.9
 """두 상자 가운데 작은 쪽이 큰 쪽 안에 이만큼 들어 있으면 한 물건이다 — 한 물건을 손 · 팔까지 넓게 두른 상자 (4차 N02: 품는 비율 1.0, 넓이 4.5배).
 나란히 든 두 물건은 서로 품지 않는다 (4차 손님 한 명 21편의 진짜 둘째 물건 7번: 0 ~ 0.35, 먼 선반 카메라의 한 번만 0.83).
 맞춰 고른 값이 아니다 — '거의 다 품는다'의 뜻이고 가짜(1.0)와 진짜의 가장 큰 값(0.83) 사이다."""
+SAME_MOMENT_MS = 100.0
+"""두 카메라가 한 물건을 '같은 시각에' 봤다 = 두 장면의 시각 차이가 이 안이다 (판정이 두 카메라의 물건을 묶을 때 쓴다, 후속 86).
+'방금 본 것'을 가르는 값과 같다 (_decide 의 100ms — 초당 15장인 전체 카메라의 장면 사이 67ms 보다 조금 크다). 맞춰 고른 값이 아니다."""
 
 
 def _diag(box: list) -> float:
@@ -114,6 +117,21 @@ def covered(box: list, places: list) -> float:
     return got / area
 
 
+def wrist_side(item: list, kp, reach: float = REACH) -> str | None:
+    """이 상자를 든 손 — "L"(왼 손목 · COCO 9) · "R"(오른 손목 · 10). 닿는 손목이 없거나 두 손목이 다 가까우면 None (못 가른다).
+    '닿는다' · '다 가깝다'는 든 사람을 정할 때(holder_of)와 같다: 상자 대각선의 reach 배 안, 둘째가 첫째의 1.5배보다 가까움."""
+    if kp is None:
+        return None
+    cx, cy = center(item)
+    near = sorted((_gap((kp[k][0], kp[k][1]), (cx, cy)) / _diag(item), side) for k, side in zip(WRISTS, "LR")
+                  if len(kp) > k and kp[k][2] >= WRIST_CONF)
+    if not near or near[0][0] > reach:
+        return None
+    if len(near) > 1 and near[1][0] <= reach and near[1][0] < near[0][0] * 1.5:
+        return None
+    return near[0][1]
+
+
 def shelf_distance(region, point: tuple[float, float]) -> float:
     """선반 자리(네모)까지의 거리. 안이면 0."""
     x1, y1, x2, y2 = region
@@ -134,6 +152,8 @@ class Track:
     """선반 밖에서 누군가의 손에 있을 때 읽힌 종류."""
     held: dict[int, deque] = field(default_factory=dict)
     """신원 → 그 손에서 본 최근 장면들 (물건으로 정해지기 전까지)."""
+    sides: dict[int, deque] = field(default_factory=dict)
+    """신원 → 그 장면들의 (때, 든 손) — held 와 나란히 간다. 물건이 되면 그 물건의 sights 가 된다."""
     inside: deque = field(default_factory=lambda: deque(maxlen=HOLD_FRAMES))
     """선반 자리 안에서 **잇달아** 본 최근 장면들 (때, 상자). 선반 밖에서 한 번 보이면 비운다."""
     item: "Item | None" = None
@@ -186,6 +206,9 @@ class Item:
     name: str = ""
     """지금까지 가장 많이 읽힌 종류."""
     returned_ms: float | None = None
+    sights: list = field(default_factory=list)
+    """선반 밖에서 주인 손에 든 것을 **실제로 본** 장면들 (때, 든 손 — wrist_side). 추적은 안 보이는 동안에도 살아 있으므로
+    '들고 있다'와 '지금 보인다'는 다르다 — 두 카메라의 물건이 같은 물건인지는 함께 본 장면으로 따진다 (판정, 후속 86)."""
 
 
 @dataclass(frozen=True)
@@ -294,6 +317,15 @@ class ItemTracker:
                 return True
         return False
 
+    def _side(self, it: list, people: list, pid: int) -> str | None:
+        """그 손님(지금의 신원)의 어느 손에 든 상자인가 (wrist_side)."""
+        for raw, _, kp in people:
+            if self.resolve(raw) == pid:
+                side = wrist_side(it, kp, self.reach)
+                if side is not None:
+                    return side
+        return None
+
     def _spot(self, it: list, region) -> str:
         """상자가 있는 곳 — shelf(진열 자리 위) · edge(자리들 안에 든 조각) · off(선반 밖)."""
         if not self._places:
@@ -330,6 +362,7 @@ class ItemTracker:
                     self._events.append(ItemEvent("back", t.item.owner, t.item.name, t.item.seen_ms, ms, t.item.id))
                 t.item, t.dead, t.origin, t.resting, t.waiting = None, False, "shelf", True, False
                 t.held.clear()
+                t.sides.clear()
                 t.reads.clear()
             return
         if spot == "edge":
@@ -345,12 +378,15 @@ class ItemTracker:
             return
         if t.item is not None:
             self._read(t.item, it[0], ms)
+            if pid == self.resolve(t.item.owner):
+                t.item.sights.append((ms, self._side(it, people, pid)))
             return
         t.reads[it[0]] += 1
         if t.dead:
             return
         times = t.held.setdefault(pid, deque(maxlen=self.min_frames))
         times.append(ms)
+        t.sides.setdefault(pid, deque(maxlen=self.min_frames)).append((ms, self._side(it, people, pid)))
         if len(times) == self.min_frames and ms - times[0] <= HOLD_WITHIN_MS:
             self._decide(t, pid, times[0], ms)
 
@@ -374,6 +410,7 @@ class ItemTracker:
         if t.origin == "shelf" or (t.origin == "near" and not hidden):
             item = Item(len(self.items), pid, seen_ms, ms, Counter(t.reads), t, t.origin)
             item.name = item.reads.most_common(1)[0][0]
+            item.sights = list(t.sides.get(pid, ()))
             self.items.append(item)
             t.item = item
             self._events.append(ItemEvent("pick", pid, item.name, seen_ms, ms, item.id))
@@ -386,6 +423,8 @@ class ItemTracker:
             item = max(same, key=lambda i: i.track.last_ms)   # 가장 늦게까지 보이던 것이 다시 보였다
             item.track.item, item.track.dead = None, True   # 한 물건을 두 추적이 갖지 않는다 — 옛 추적은 물건을 내려놓는다
             item.track, t.item = t, item
+            if pid == self.resolve(item.owner):
+                item.sights += list(t.sides.get(pid, ()))
             for name, n in t.reads.items():
                 item.reads[name] += n
             self._rename(item, ms)
@@ -424,6 +463,7 @@ class ItemTracker:
                 i.owner = flip[i.owner]
         for t in self.live:
             if t.item is None and t.held:
+                t.sides = {flip.get(pid, pid) if t.held.get(pid) and t.held[pid][0] >= since_ms else pid: s for pid, s in t.sides.items()}
                 t.held = {flip.get(pid, pid) if times and times[0] >= since_ms else pid: times for pid, times in t.held.items()}
         self._events = [ItemEvent(e.kind, flip.get(e.pid, e.pid) if e.seen_ms >= since_ms else e.pid, e.name, e.seen_ms, e.ms, e.item, e.why)
                         for e in self._events]
