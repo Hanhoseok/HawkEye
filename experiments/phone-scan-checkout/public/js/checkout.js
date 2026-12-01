@@ -98,7 +98,24 @@
         <td>${o.items.map((it) => `${esc(it.name)} × ${it.qty}`).join(', ')}</td>
         <td class="num">${o.count}</td>
         <td class="num"><b>${won(o.total)}</b></td>
+        <td>${deliveryCell(o.delivery)}</td>
       </tr>`).join('');
+    loadSinkInfo().catch(() => {});
+  }
+
+  // 결제 기록 서버 전송 상태: 서버가 저장했다고 응답해야 "전송됨"
+  function deliveryCell(d) {
+    if (!d) return '<span class="muted">-</span>';
+    if (d.status === 'delivered') return `<span class="badge open" title="${esc(d.deliveredAt || '')}">전송됨</span>`;
+    const tip = d.error ? ` title="${esc(d.error)}"` : '';
+    return `<span class="badge closed"${tip}>대기${d.attempts ? ` · ${d.attempts}회 실패` : ''}</span>`;
+  }
+  async function loadSinkInfo() {
+    const s = await api('GET', '/api/payment-sink');
+    if (!s.enabled) { $('sinkInfo').textContent = '결제 기록 서버 전송: 꺼짐'; return; }
+    let t = `결제 기록 서버 전송: ${s.target} · 보낼 결제 ${s.pending}건`;
+    if (s.pending && s.lastError) t += ` · 마지막 오류: ${s.lastError}`;
+    $('sinkInfo').textContent = t;
   }
 
   function connectEvents() {
@@ -108,6 +125,7 @@
     es.addEventListener('paid', (e) => { showReceipt(JSON.parse(e.data)); loadOrders().catch(() => {}); });
     es.addEventListener('closed', () => { es.close(); $('closedOverlay').classList.add('show'); });
     es.addEventListener('publicurl', onPublicUrlChanged);
+    es.addEventListener('delivery', () => loadOrders().catch(() => {}));
     es.onerror = () => { /* 브라우저가 자동 재연결 */ };
   }
 
