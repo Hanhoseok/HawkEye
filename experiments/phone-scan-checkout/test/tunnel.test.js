@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'checkout-tunnel-test-'));
+process.env.PAYMENT_SINK = 'off'; // 테스트가 실제 서버로 결제를 보내지 않게
 process.env.DB_PATH = path.join(tmp, 'test.db');
 process.env.PUBLIC_URL = 'https://fallback.example.test';
 
