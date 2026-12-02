@@ -111,13 +111,36 @@ def set_profile(shoot: int) -> None:
     JUDGE_FILE = ROOT / "configs" / JUDGE_FILES[shoot if shoot >= 3 else 2]
 
 
+BASE_PAIR = "_base"
+"""영상이 아니라 '구역을 그린 기준 화면 자리 그대로'를 뜻하는 이름 (실시간 카메라, scripts/live_run.py — 후속 87)."""
+
+
+LIVE_H: tuple | None = None
+"""실시간 카메라의 자리 (전체 카메라, 선반 카메라) 호모그래피: 영상 픽셀 → 기준 화면 픽셀. BASE_PAIR 의 구역을 이만큼 옮긴다.
+None 이면 구역을 그린 자리 그대로. set_live_alignment 로 정한다 (scripts/live_align.py 가 첫 장면으로 맞춘 값, 후속 88)."""
+
+
+def set_live_alignment(h1=None, h0=None) -> None:
+    """실시간 카메라의 자리를 정한다 (둘 다 None 이면 그린 자리 그대로). BASE_PAIR 의 구역을 다음에 새로 만든다."""
+    global LIVE_H
+    LIVE_H = None if h1 is None and h0 is None else (h1, h0)
+    _PAIR_ZONES.pop(BASE_PAIR, None)
+
+
+def _live_h() -> tuple:
+    import numpy as np
+    return LIVE_H if LIVE_H is not None else (np.eye(3), np.eye(3))
+
+
 def zones_dir(pair: str) -> Path:
-    """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다."""
+    """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다.
+    BASE_PAIR (실시간 카메라) 는 LIVE_H 만큼 옮긴 구역."""
     if SHOOT < 3:
         return ZONES
     if pair not in _PAIR_ZONES:
         import shoot3_eval
-        _PAIR_ZONES[pair] = shoot3_eval.make_pair_zones(pair, OUT / "zones", ZONES)
+        _PAIR_ZONES[pair] = shoot3_eval.make_pair_zones(pair, OUT / "zones", ZONES,
+                                                        hs=_live_h() if pair == BASE_PAIR else None)
     return _PAIR_ZONES[pair]
 
 
@@ -126,6 +149,8 @@ def detail_point_for(pair: str):
     if SHOOT < 3:
         return None
     import shoot3_eval
+    if pair == BASE_PAIR:
+        return shoot3_eval.detail_point(_live_h()[1])
     return shoot3_eval.detail_point(shoot3_eval.homographies("angle0")[pair])
 
 
@@ -250,6 +275,19 @@ def use_product_records(cfg: AppConfig) -> None:
     cfg.fusion.overview_instant = True   # 손에 든 것을 보면 바로 센다 (후속 59) — 방문이 끝나면 그 개수 · 주인으로 바뀐다
     cfg.fusion.holder_over_owner = True   # 주인을 정한 방문도 다른 손님이 먼저 든 상품은 그 손님에게 나눈다 (후속 71, 4차 C12)
     cfg.fusion.handover = True   # 손님끼리 건넨 것을 장부에 넣는다 (후속 70) — 든 손님이 경보, 건넨 손님은 확인 필요
+
+
+def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> None:
+    """실시간 경로(live_sim · live_run)의 센서 · 결제 설정 — judge_pair 가 --sensor · --payments 로 하는 것과 같게 (후속 87).
+    센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다."""
+    cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
+                               if sensor and (lanes is None or lane in lanes)}
+    if payments:
+        cfg.risk.payment_mode = "feed"
+        if SHOOT >= 3:
+            for key in ("share_surplus_payments", "partial_payment_alert"):
+                if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
+                    setattr(cfg.risk, key, True)
 
 
 def missing_model(cfg: AppConfig) -> Path | None:

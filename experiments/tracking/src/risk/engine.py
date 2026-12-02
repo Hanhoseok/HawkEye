@@ -70,7 +70,8 @@ class RiskEngine:
         """consistency: person_id -> 최근 모습과 이전 모습의 유사도 (IdentityRegistry.recent_consistency)."""
         self.config = config
         self.book = CustomerBook(config, zone_map)
-        self.payments = payments or PaymentFeed.empty()
+        # 'or' 로 고르면 안 된다 — 실시간 결제 기록(LivePaymentFeed)은 처음에 0건이라 거짓으로 읽힌다 (후속 87)
+        self.payments = payments if payments is not None else PaymentFeed.empty()
         self.consistency = consistency
         self.before_judge: Callable[[Frame], None] | None = None
         """이번 장면의 기록(방문 · 결제)을 장부에 넣은 뒤, 판정하기 바로 전에 부른다 — 두 카메라 판정이 건넴을 장부에 맞춘다

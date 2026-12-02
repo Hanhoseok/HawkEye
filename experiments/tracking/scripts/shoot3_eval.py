@@ -100,10 +100,12 @@ def pair_detail(base: dict, h0: np.ndarray, band_map: list[float], floor0: dict 
     return out
 
 
-def make_pair_zones(pair: str, out_root: Path, base_dir: Path | None = None) -> Path:
-    """outputs/.../zones/<짝>/{floor,angle0}.yaml 을 기본 파일에서 늘 새로 만든다 (band_map 최신 반영). 호모그래피 없으면 KeyError."""
+def make_pair_zones(pair: str, out_root: Path, base_dir: Path | None = None, hs: tuple | None = None) -> Path:
+    """outputs/.../zones/<짝>/{floor,angle0}.yaml 을 기본 파일에서 늘 새로 만든다 (band_map 최신 반영). 호모그래피 없으면 KeyError.
+    hs = (전체 카메라, 선반 카메라) 호모그래피를 직접 준다 (영상 픽셀 → 기준 화면 픽셀) — 실시간 카메라는 맞추기 표(register.csv)에
+    없으므로 실행을 시작할 때 맞춘 값을 준다 (scripts/live_align.py, 후속 88). 단위 행렬이면 구역을 그린 자리 그대로."""
     base_dir = base_dir or BASE
-    h1, h0 = homographies("angle1")[pair], homographies("angle0")[pair]
+    h1, h0 = hs if hs is not None else (homographies("angle1")[pair], homographies("angle0")[pair])
     floor = yaml.safe_load((base_dir / "floor.yaml").read_text(encoding="utf-8"))
     detail = yaml.safe_load((base_dir / "angle0.yaml").read_text(encoding="utf-8"))
     floor0_path = base_dir / "floor_angle0.yaml"

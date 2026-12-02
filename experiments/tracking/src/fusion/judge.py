@@ -445,6 +445,18 @@ class DualJudge:
         norm = (dx * dx + dy * dy) ** 0.5
         return point, ((dx / norm, dy / norm) if norm > 1e-9 else None)
 
+    def expect_sensors(self) -> None:
+        """센서 기록이 실행 중에 들어온다 (실시간, 후속 87) — 처음 목록이 비어 있어도 방문을 센서가 올 때까지 기다렸다 넘긴다.
+        미리 목록을 준 것(녹화본 판정)과 같은 기다림이다."""
+        if self.config.sensor_lag_seconds > 0:
+            self.visit_delay_ms = max(self.VISIT_DELAY_MS,
+                                      (self.config.event_tolerance_seconds + self.config.sensor_lag_seconds) * 1000.0)
+            self.fuser.hold_wait_ms = self.visit_delay_ms
+
+    def add_sensor(self, event: SensorEvent) -> None:
+        """실행 중에 들어온 센서 기록 하나 (공통 시각 ms). 뒤에 붙인다 — 이미 쓴 기록의 차례는 안 바뀐다."""
+        self.fuser.sensors.append(event)
+
     def detail_step(
         self,
         pts_ms: float,

@@ -105,6 +105,18 @@ class MultiCameraPipeline:
         self.overview_cam, self.detail_cam = overview_cam, detail_cam
         self.judge = judge
         self.out_dir = Path(out_dir)
+        # 실시간에서 붙이는 것 (후속 87) — 없으면 예전 그대로 돈다.
+        self.product_detector = None
+        """상품 모델. 있으면 두 카메라의 모든 장면에서 상품 상자를 찾아 판정에 넘긴다 (든 사람 · 임시 개수 · 물건 장부).
+        녹화본 판정은 이 상자를 미리 만든 product_items.jsonl 에서 읽는다 (scripts/product_overview_items.py) — 같은 모양."""
+        self.sensor_feed = None
+        """서버 센서 기록 (src/inputs/live_feeds.LiveSensorFeed) — 장면마다 새 기록을 판정에 넣는다."""
+        self.payment_feed = None
+        """서버 결제 기록 (LivePaymentFeed) — RiskEngine 이 읽는다. 여기서는 0점만 알려 준다."""
+        self.alert_sink = None
+        """경보 보내기 (src/sinks/alert_sink.AlertSink) — 판정이 나오면 전체 카메라 장면과 함께 보낸다."""
+        self.on_start: list = []
+        """실시간 공통 0점이 정해지면 부른다 (start_s) — 시험용 가짜 기록 쓰기 등."""
 
     def _source(self, cam: CameraConfig, start_s: float | None = None):
         """녹화본은 VideoSource(장면을 빼지 않음, 시차 반영), 실시간 카메라는 LiveSource(최신 장면만, 재연결).
@@ -140,6 +152,11 @@ class MultiCameraPipeline:
             cams.append(self.detail_cam)
         logs: dict[str, dict[str, ObservationLog]] = {}
         live_start = time.time()   # 실시간 카메라 공통 시각 0점 — 카메라를 열기 전에 한 번 (LiveSource.start_s)
+        for feed in (self.sensor_feed, self.payment_feed):
+            if feed is not None:
+                feed.start(live_start)
+        for hook in self.on_start:
+            hook(live_start)
         sources = {c.name: self._source(c, live_start) for c in cams}
         self._live_axes(cams, sources)
         self.judge.reset()
@@ -167,6 +184,13 @@ class MultiCameraPipeline:
         consistency_file = (out / self.overview_cam.name / "consistency.jsonl").open("w", encoding="utf-8")
         last_app: dict[tuple[str, int], float] = {}
         last_overview = None
+        fusion = self.config.fusion
+        product_files = {}
+        if self.product_detector is not None:
+            # 찾은 상품 상자도 남긴다 — 이 실행의 기록만으로 판정을 다시 돌릴 수 있게 (dual_eval judge 가 읽는 모양)
+            for c in cams:
+                (out / c.name).mkdir(parents=True, exist_ok=True)
+                product_files[c.name] = (out / c.name / "product_items.jsonl").open("w", encoding="utf-8")
 
         def note_appearance(cam: str, worker: CameraWorker, pid: int, ms: float):
             if worker.registry is None or ms - last_app.get((cam, pid), -1e9) < 500.0:
@@ -202,11 +226,17 @@ class MultiCameraPipeline:
                                                     ensure_ascii=False) + "\n")
                     for sc in step.slot_changes:
                         slot_file.write(json.dumps(sc.to_dict(), ensure_ascii=False) + "\n")
+                    products = self._products(frame, product_files) if fusion.item_tracks and fusion.item_tracks_detail else None
                     self.judge.detail_step(frame.pts_ms, ids, step.takes, visits, appearance, resolve,
-                                           step.slot_changes, step.open_visits)
+                                           step.slot_changes, step.open_visits, products)
                 else:
+                    if self.sensor_feed is not None:
+                        for s in self.sensor_feed.poll():
+                            self.judge.add_sensor(s)
+                            print(f"  [센서] {frame.pts_ms / 1000:6.1f}s  {s.slot} {s.delta_g:+.0f}개 (변화 시각 {s.at_ms / 1000:.1f}s)")
+                    products = self._products(frame, product_files) if fusion.overview_count else None
                     events, records = self.judge.overview_step(frame, ids, worker.registry.merges,
-                                                               appearance, resolve)
+                                                               appearance, resolve, products)
                     for pid in sorted({resolve(o.person_id) for o in ids if o.person_id > 0}):
                         value = worker.registry.recent_consistency(pid)
                         if value is not None:
@@ -219,8 +249,14 @@ class MultiCameraPipeline:
                             print(f"  [행동] {frame.pts_ms / 1000:6.1f}s  {a.describe()}")
                     for e in events:
                         self._report(e)
+                        self._alert(e, frame)
                     last_overview = frame
+        except KeyboardInterrupt:
+            # 실시간은 사람이 멈춘다 (Ctrl+C) — 여기까지의 기록을 닫고 아래 '영상 끝' 처리를 그대로 한다
+            print("멈춤 — 여기까지의 기록을 정리합니다")
         finally:
+            for f in product_files.values():
+                f.close()
             for c in cams:
                 for log in logs[c.name].values():
                     log.close()
@@ -241,6 +277,7 @@ class MultiCameraPipeline:
             resolve = self.overview.registry.resolve if self.overview.registry is not None else None
             for e in self.judge.finish(last_overview, resolve):
                 self._report(e)
+                self._alert(e, last_overview)
                 risk_log.write_many([e])
         risk_log.close()
         pay_log.close()
@@ -266,7 +303,28 @@ class MultiCameraPipeline:
         stats.summary_lines.append(self.judge.risk.summary())
         if self.judge.unowned_takes:
             stats.summary_lines.append(f"주인을 못 정한 손 접촉 : {self.judge.unowned_takes}건")
+        if self.sensor_feed is not None:
+            stats.summary_lines.append(f"받은 센서 기록   : {self.sensor_feed.seen}건")
+        if self.payment_feed is not None:
+            stats.summary_lines.append(f"받은 결제 기록   : {len(self.payment_feed)}건")
+        if self.alert_sink is not None:
+            stats.summary_lines.append(self.alert_sink.close())
         return stats
+
+    def _products(self, frame, files: dict) -> list | None:
+        """이 장면의 상품 상자 [[종류, x1, y1, x2, y2, 점수], …] — scripts/product_overview_items.row 와 같은 반올림."""
+        if self.product_detector is None:
+            return None
+        items = [[d.class_name, *(round(float(v), 1) for v in d.bbox), round(float(d.score), 3)]
+                 for d in self.product_detector.detect(frame)]
+        f = files.get(frame.camera_id)
+        if f is not None:
+            f.write(json.dumps({"frame": frame.index, "items": items}, ensure_ascii=False) + "\n")
+        return items
+
+    def _alert(self, event, frame) -> None:
+        if self.alert_sink is not None:
+            self.alert_sink.send(event, getattr(frame, "image", None))
 
     @staticmethod
     def _report(event) -> None:
@@ -274,10 +332,19 @@ class MultiCameraPipeline:
         print(f"  [{mark}] {event.time_sec:7.2f}s  손님 {event.person_id}  {event.level.value}  {event.reason}")
 
 
+LIVE_PRODUCT_IMGSZ, LIVE_PRODUCT_CONF = 1280, 0.1
+"""실시간에 찾는 상품 상자의 탐지 설정 — 녹화본 기록을 만들 때와 같게 (scripts/product_overview_items.py 의 --imgsz · --conf 기본값)."""
+
+
 def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, build_tracker, build_embedder,
                    build_item_detector, IdentityRegistry, InteractionDetector, ShelfWatcher, RiskEngine,
-                   PaymentFeed) -> MultiCameraPipeline:
-    """config.cameras 로 카메라 2대 파이프라인을 조립한다 (모델 생성 함수는 run_tracking 이 넘겨준다)."""
+                   PaymentFeed, live_products: bool = False, sensor_feed=None, payment_feed=None,
+                   alert_sink=None) -> MultiCameraPipeline:
+    """config.cameras 로 카메라 2대 파이프라인을 조립한다 (모델 생성 함수는 run_tracking 이 넘겨준다).
+
+    live_products: 두 카메라의 모든 장면에서 상품 모델(shelves.model_path)을 돌려 판정에 넘긴다 (fusion.overview_count 일 때).
+    sensor_feed · payment_feed: 서버 기록을 들어오는 대로 (src/inputs/live_feeds). payment_feed 를 주면 risk.payments 파일 대신 쓴다.
+    alert_sink: 판정을 경보 서버로."""
     from .detectors.masked import MaskedDetector
 
     overview_cam = next((c for c in config.cameras if c.role == "overview"), None)
@@ -326,7 +393,8 @@ def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, bu
         detail = CameraWorker(detail_cam.name, build_detector(dcfg), build_tracker(config.tracker), registry(detail_cam),
                               setup.zone_map, InteractionDetector(icfg, setup.zone_map), shelves)
 
-    payments = PaymentFeed.load(config.risk.payments) if config.risk.payments else PaymentFeed.empty()
+    payments = payment_feed if payment_feed is not None else (
+        PaymentFeed.load(config.risk.payments) if config.risk.payments else PaymentFeed.empty())
     risk = RiskEngine(config.risk, floor_zones, payments, consistency=ov_registry.recent_consistency)
     sensors = load_sensor_events(config.fusion.sensor_path) if config.fusion.sensor_path else []
 
@@ -343,4 +411,12 @@ def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, bu
                       TimeAxis(d_fps, detail_cam.offset_ms if detail_cam else 0.0), TimeAxis(ov_fps, overview_cam.offset_ms),
                       d_size[0], ov_size, setup.slot_shelf if setup else {}, sensors, shelf_image_zones(floor_raw),
                       detail_floor=setup.floor if setup else None, detail_height=d_size[1])
-    return MultiCameraPipeline(config, overview, detail, overview_cam, detail_cam, judge, out_dir)
+    pipe = MultiCameraPipeline(config, overview, detail, overview_cam, detail_cam, judge, out_dir)
+    if live_products and config.fusion.overview_count:
+        pipe.product_detector = build_item_detector(config.shelves.model_path, LIVE_PRODUCT_IMGSZ, LIVE_PRODUCT_CONF,
+                                                    config.detector.device, [])
+    if sensor_feed is not None:
+        pipe.sensor_feed = sensor_feed
+        judge.expect_sensors()
+    pipe.payment_feed, pipe.alert_sink = payment_feed, alert_sink
+    return pipe
