@@ -519,10 +519,10 @@ fun LibraryScenePlayerScreen(folderId: Int, sceneId: Int, onBack: () -> Unit, on
             if (scene != null) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surf).padding(horizontal = 18.dp, vertical = 14.dp)) {
                     InfoCell("길이", LibraryFormat.clipLength(scene.duration), Modifier.weight(1f))
-                    InfoCell("회차", scene.origin.ifBlank { d?.folder?.name.orEmpty() }, Modifier.weight(1.4f))
+                    InfoCell("회차", scene.origin.ifBlank { d.folder.name }, Modifier.weight(1.4f))
                     InfoCell("카메라", if (videos.size > 1) "2대" else "1대", Modifier.weight(1f))
                 }
-                val (prev, next) = SceneNav.neighbors(d?.scenes.orEmpty(), scene.id)
+                val (prev, next) = SceneNav.neighbors(d.scenes, scene.id)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HawkButton(prev?.let { "이전 · ${it.name}" } ?: "이전 장면", onClick = { prev?.let { onOpenScene(it.id) } },
                         kind = ButtonKind.WHITE, icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft, enabled = prev != null, modifier = Modifier.weight(1f))

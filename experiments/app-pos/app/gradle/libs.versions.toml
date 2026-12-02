@@ -1,13 +1,14 @@
-# SotteokBank(이 PC에서 빌드 검증된 조합)과 같은 버전을 쓴다.
+# 이 PC 에서 빌드·단위 테스트를 확인한 조합이다 (JDK 21).
+# AGP 9 는 Kotlin 을 내장하므로 kotlin-android 플러그인을 쓰지 않는다.
 [versions]
-agp = "8.5.2"
-kotlin = "2.0.20"
-composeBom = "2024.09.02"
-coreKtx = "1.13.1"
-lifecycle = "2.8.6"
-activityCompose = "1.9.2"
+agp = "9.2.1"
+kotlin = "2.4.10"
+composeBom = "2026.06.00"
+coreKtx = "1.19.0"
+lifecycle = "2.11.0"
+activityCompose = "1.13.0"
 navCompose = "2.8.1"
-coroutines = "1.9.0"
+coroutines = "1.11.0"
 serialization = "1.7.3"
 okhttp = "4.12.0"
 media3 = "1.4.1"
@@ -38,6 +39,5 @@ okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver",
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

@@ -64,7 +64,7 @@ fun HttpVideoPlayer(
         val positionCallback = rememberUpdatedState(onPosition)
         LaunchedEffect(player) {
             while (true) {                 // 재생 위치 → 실제 시각 표시 · 카메라 바꿀 때 이어 보기
-                positionCallback.value?.invoke(player.currentPosition)
+                positionCallback.value(player.currentPosition)
                 delay(250)
             }
         }
