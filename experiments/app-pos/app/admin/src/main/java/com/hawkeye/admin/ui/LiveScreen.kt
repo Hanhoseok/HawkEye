@@ -187,7 +187,7 @@ fun LiveScreen(cameraId: String, request: Int = 0, onOpenCase: (Int) -> Unit) {
             when {
                 failures > 0 && !playing && showingAi -> Note(Icons.Rounded.Videocam, c.brand, c.brandTint, text = "원본은 볼 수 있어요",
                     actionLabel = "원본으로 보기", onAction = { settings.setAiOverlay(false); backoff.reset(); failures = 0 })
-                failures > 0 && !playing -> Text("촬영 폰의 송출 앱(Larix)과 와이파이를 확인해 주세요. 다시 송출하면 저절로 이어져요.",
+                failures > 0 && !playing -> Text("촬영 폰의 송출과 와이파이를 확인해 주세요. 다시 송출하면 저절로 이어져요.",
                     style = HawkType.caption, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp))
                 showingAi -> Text("AI 화면은 원본보다 조금 늦어요.", style = HawkType.caption, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp))
             }
