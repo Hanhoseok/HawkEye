@@ -1,6 +1,6 @@
 # HawkEye 렌탈 서버용 MediaMTX 설정 (Linux, MediaMTX v1.21.4 에서 확인)
 #
-# 촬영 폰 2대(Larix, SRT) ─▶ MediaMTX ─┬─▶ tracking 파이프라인 (RTSP)
+# 촬영 폰 2대(관리자 앱 촬영 탭, SRT) ─▶ MediaMTX ─┬─▶ tracking 파이프라인 (RTSP)
 #                                      ├─▶ 관리자 앱 라이브 (RTSP, Tailscale)
 #                                      └─▶ 녹화 ─▶ 재생 API ─▶ 경보 서버가 대신 받아 앱에 줌
 #

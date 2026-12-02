@@ -44,6 +44,7 @@ python -m hawkeye_server --host 0.0.0.0 --port 8000
 | `HAWKEYE_SNAPSHOTS` | 장면 사진 폴더 | `data/snapshots` |
 | `HAWKEYE_API_KEY` | 설정하면 `X-API-Key` 헤더 필요 | 없음 |
 | `HAWKEYE_STREAMS` | 앱에 내려줄 RTSP 주소 `cam1=rtsp://...,cam2=...` | 없음 |
+| `HAWKEYE_PUBLISH_STREAMS` | 앱 촬영 탭이 영상을 보낼 SRT 주소 `cam1=srt://...,cam2=...`. 송출 계정이 들어 있어 `HAWKEYE_API_KEY` 가 있을 때만 내려준다 | 없음 |
 
 `server/data/`(DB·장면 사진)는 사람이 찍힌 사진이 있어 커밋되지 않는다.
 
@@ -102,7 +103,12 @@ adb install -r admin/build/outputs/apk/debug/admin-debug.apk
 ```
 
 - 앱 설정 화면에서 경보 서버 주소를 넣는다. 에뮬레이터는 `http://10.0.2.2:8000`, 실제 폰은 노트북 IP (같은 와이파이).
+- 아래 탭은 경보 · 라이브 · 지난 영상 · 촬영 · 설정.
 - 라이브 화면 주소는 서버의 `HAWKEYE_STREAMS` 에서 받는다.
+- **촬영 탭**: 폰 뒤쪽 카메라 영상을 서버로 보낸다 (Larix 대신). 카메라(cam1 전체 · cam2 선반)만 고르고 폰을 가로로 눕혀 '송출 시작'.
+  주소는 서버의 `HAWKEYE_PUBLISH_STREAMS` 에서 받고, 화질은 1920x1080 · 30fps · H.264 · 5Mbps 로 고정이다.
+  다른 탭 · 앱을 뒤로 · 화면을 꺼도 송출은 이어진다. 카메라 하나에 폰 하나 (`relay/README.md` 의 '촬영 폰', `docs/design.md` §12).
+  에뮬레이터 뒤쪽 카메라는 1280x720 까지라 미리보기 없이 "1080p 30fps 송출을 지원하지 않아요" 가 뜬다 — 송출은 실제 폰에서 확인한다.
 - 렌탈 서버에 붙일 때: 폰에 Tailscale 을 켜고 서버 주소 `http://<서버 Tailscale IP>:8000`, API 키는 서버 `deploy/.env` 의 `HAWKEYE_API_KEY`.
 - 화면 (서버가 녹화를 지원할 때 — `docs/design.md` §10):
   - 경보 목록 위: 카메라 송출 중 표시(2시간 넘으면 주황 — 켜 둔 채 잊음), 서버 디스크 부족 경고
