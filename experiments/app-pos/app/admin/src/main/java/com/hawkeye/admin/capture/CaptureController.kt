@@ -1,0 +1,312 @@
+package com.hawkeye.admin.capture
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.MediaCodecList
+import android.os.SystemClock
+import android.util.Size
+import androidx.core.content.ContextCompat
+import com.hawkeye.admin.data.ApiClient
+import com.hawkeye.admin.domain.CaptureBackoff
+import com.hawkeye.admin.domain.CaptureProfile
+import com.hawkeye.admin.domain.CaptureRules
+import com.hawkeye.admin.domain.CaptureState
+import com.hawkeye.admin.domain.PublishTarget
+import com.hawkeye.admin.domain.scrubReason
+import io.github.thibaultbee.streampack.core.elements.sources.video.camera.CameraException
+import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
+import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
+import io.github.thibaultbee.streampack.core.streamers.single.cameraVideoOnlySingleStreamer
+import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 촬영 탭의 송출을 맡는다 (앱에 하나, AppGraph.capture). 카메라 → H.264 → MPEG-TS → SRT 는 StreamPack 이 한다.
+ *
+ * - 화면([state], [streamer])과 서비스([run])가 같은 객체를 본다. 화면이 사라져도 송출은 서비스가 잇는다.
+ * - StreamPack 은 끊기면 스스로 다시 붙지 않는다. [run] 이 간격을 늘려 가며 다시 붙는다.
+ * - 송출 주소(계정 포함)는 여기 메모리에만 있다. 상태 문구에 넣기 전에 [scrubReason] 으로 지운다.
+ */
+class CaptureController(
+    private val context: Context,
+    private val api: () -> ApiClient,
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** 스트리머 호출(만들기·설정·시작·중지·해제)의 순서를 지킨다. */
+    private val mutex = Mutex()
+
+    private val _state = MutableStateFlow<CaptureState>(CaptureState.Idle)
+    val state: StateFlow<CaptureState> = _state.asStateFlow()
+
+    private val _streamer = MutableStateFlow<VideoOnlySingleStreamer?>(null)
+
+    /** 미리보기가 붙을 스트리머. 카메라를 열지 않았으면 null. */
+    val streamer: StateFlow<VideoOnlySingleStreamer?> = _streamer.asStateFlow()
+
+    private val _target = MutableStateFlow<PublishTarget?>(null)
+
+    /** 지금 송출 중이거나 마지막으로 송출한 곳 (화면·알림에는 cameraId 만 쓴다). */
+    val target: StateFlow<PublishTarget?> = _target.asStateFlow()
+
+    private var rotation = 0
+    private var runJob: Job? = null
+    private val lastStopAt = mutableMapOf<String, Long>()
+
+    /** 이 폰이 그 카메라 송출을 멈춘 지 얼마나 됐나 (멈춘 적 없으면 null). */
+    fun ownStopAgoMs(cameraId: String): Long? = lastStopAt[cameraId]?.let { clock() - it }
+
+    fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    /** 촬영 탭이 보일 때 부른다: 카메라를 열고 고정 설정을 적용한다. 미리보기는 화면이 [streamer] 에 붙인다. */
+    fun openCamera() {
+        scope.launch {
+            val problem = mutex.withLock { ensureStreamer() }
+            if (problem != null && !_state.value.capturing) _state.value = CaptureState.Failed(problem)
+        }
+    }
+
+    /** 촬영 탭을 떠날 때 부른다: 송출 중이 아니면 카메라를 놓는다. detachPreview = 화면이 미리보기를 떼는 일 (먼저 한다). */
+    fun closeCameraIfIdle(detachPreview: suspend () -> Unit = {}) {
+        scope.launch {
+            runCatching { detachPreview() }
+            mutex.withLock {
+                if (_state.value.capturing) return@withLock
+                releaseStreamer()
+                if (_state.value is CaptureState.Failed) _state.value = CaptureState.Idle
+            }
+        }
+    }
+
+    /** 실패 안내를 닫는다 ('다시 시도' 전에). */
+    fun clearFailure() {
+        if (_state.value is CaptureState.Failed) _state.value = CaptureState.Idle
+    }
+
+    /**
+     * 송출 시작. 앱이 보이는 상태(버튼을 누른 때)에서만 부른다 — 안드로이드 14 는 카메라 서비스를 뒤에서 시작할 수 없다.
+     * landscapeRotation = 지금 화면의 가로 방향 (Surface.ROTATION_90 또는 270). 송출 중에는 이 방향으로 고정한다.
+     */
+    fun start(target: PublishTarget, landscapeRotation: Int) {
+        if (_state.value.capturing) return
+        _target.value = target
+        rotation = landscapeRotation
+        _state.value = CaptureState.Starting
+        try {
+            CaptureService.start(context)
+        } catch (e: Exception) {   // 뒤에서 시작하려 함 (IllegalStateException) 등
+            _state.value = CaptureState.Failed("앱을 연 상태에서 시작해 주세요")
+        }
+    }
+
+    /** 송출 중지 (화면의 버튼, 알림의 '중지'). */
+    fun stop() {
+        val job = runJob
+        if (job != null) job.cancel() else if (_state.value.capturing) _state.value = CaptureState.Idle
+    }
+
+    /** 서비스가 포그라운드로 올라가지 못했을 때. */
+    internal fun failStart(reason: String) {
+        if (runJob == null) _state.value = CaptureState.Failed(reason)
+    }
+
+    /**
+     * 송출하고, 끊기면 다시 붙는다. [CaptureService] 가 부르고, 끝나면(중지·실패) 돌아온다.
+     * 서비스가 죽어 이 코루틴이 취소돼도 연결을 닫고 상태를 되돌린다.
+     */
+    internal suspend fun run() {
+        val target = _target.value ?: return
+        if (runJob != null) return
+        runJob = currentCoroutineContext()[Job]
+        val backoff = CaptureBackoff()
+        var attempt = 0
+        var notLiveSince = clock()
+        var failure: String? = null
+        try {
+            while (failure == null) {
+                val openProblem = mutex.withLock { ensureStreamer() }
+                val s = _streamer.value
+                if (openProblem != null || s == null) {
+                    failure = openProblem ?: "카메라를 열지 못했어요"
+                    break
+                }
+                var liveForMs = 0L
+                val cause: Throwable? = try {
+                    val before = s.throwableFlow.value
+                    mutex.withLock {
+                        s.setTargetRotation(rotation)
+                        s.startStream(SrtMediaDescriptor(host = target.host, port = target.port, streamId = target.streamId))
+                    }
+                    val connectedAt = clock()
+                    // 서버가 계정·겹침으로 거절하면 붙은 직후에 끊는다. 잠깐 지켜본 뒤에야 '송출 중' 으로 알린다.
+                    val running = withTimeoutOrNull(START_WAIT_MS) { s.isStreamingFlow.first { it } } != null
+                    var dropped = if (!running) Drop(s.throwableFlow.value.takeIf { it !== before })
+                    else withTimeoutOrNull(CONFIRM_MS) { awaitDrop(s, before) }
+                    if (dropped == null) {
+                        _state.value = CaptureState.Live(sinceMs = connectedAt)
+                        attempt = 0
+                        dropped = awaitDrop(s, before)
+                        liveForMs = clock() - connectedAt
+                        notLiveSince = clock()
+                    }
+                    dropped.cause
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    t
+                }
+                mutex.withLock { closeStream(s) }
+                if (cause != null && isCameraFailure(cause)) {
+                    mutex.withLock { releaseStreamer() }     // 망가진 카메라 연결을 다시 쓰지 않는다. 다음에 새로 연다
+                    failure = "카메라를 쓸 수 없어요: ${scrubReason(cause.message)}"
+                    break
+                }
+                attempt++
+                val reason = scrubReason(cause?.message ?: "서버와 연결이 끊겼어요")
+                val waitSec = (backoff.nextDelayMs(liveForMs) / 1000).toInt().coerceAtLeast(1)
+                for (left in waitSec downTo 1) {
+                    _state.value = CaptureState.Reconnecting(attempt, left, reason)
+                    delay(1000)
+                }
+                // 다시 붙지 못한 채 오래됐는데 서버는 그 카메라를 받고 있다 = 다른 폰이 자리를 차지했다. 빼앗으려 들지 않는다.
+                if (CaptureRules.displaced(clock() - notLiveSince, serverSaysStreaming(target.cameraId))) {
+                    failure = "다른 폰이 이 카메라로 송출 중이라 멈췄어요"
+                    break
+                }
+                _state.value = CaptureState.Reconnecting(attempt, 0, reason)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock { _streamer.value?.let { closeStream(it) } }
+                lastStopAt[target.cameraId] = clock()
+                runJob = null
+                _state.value = failure?.let { CaptureState.Failed(it) } ?: CaptureState.Idle
+            }
+        }
+    }
+
+    /** 서버가 그 카메라를 받고 있는가. 녹화가 꺼진 서버나 물어보지 못했을 때는 null. */
+    suspend fun serverSaysStreaming(cameraId: String): Boolean? = runCatching {
+        api().config().streams.firstOrNull { it.cameraId == cameraId }?.live?.streaming
+    }.getOrNull()
+
+    // --- 내부 (mutex 를 잡고 부른다) ---
+
+    /** 스트리머가 없으면 만든다. 못 만들면 사유를 돌려준다. */
+    @SuppressLint("MissingPermission")   // hasCameraPermission 으로 확인한다
+    private suspend fun ensureStreamer(): String? {
+        if (_streamer.value != null) return null
+        if (!hasCameraPermission()) return "카메라 권한이 필요해요"
+        return try {
+            val cameraId = backCameraId() ?: return "뒤쪽 카메라를 찾지 못했어요"
+            unsupportedReason(cameraId)?.let { return it }
+            val s = cameraVideoOnlySingleStreamer(context, cameraId = cameraId)
+            try {
+                // 프로파일은 정하지 않는다 (기기가 지원하는 것). 비트레이트 자동 조절기도 넣지 않는다 — 5Mbps 그대로.
+                s.setVideoConfig(
+                    VideoConfig(
+                        mimeType = CaptureProfile.MIME,
+                        startBitrate = CaptureProfile.BITRATE_BPS,
+                        resolution = Size(CaptureProfile.WIDTH, CaptureProfile.HEIGHT),
+                        fps = CaptureProfile.FPS,
+                        gopDurationInS = CaptureProfile.KEYFRAME_SEC,
+                    ),
+                )
+            } catch (t: Throwable) {
+                runCatching { s.release() }
+                throw t
+            }
+            _streamer.value = s
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            "카메라를 열지 못했어요: ${scrubReason(t.message)}"
+        }
+    }
+
+    private suspend fun releaseStreamer() {
+        val s = _streamer.value ?: return
+        _streamer.value = null
+        runCatching { s.release() }
+    }
+
+    private suspend fun closeStream(s: VideoOnlySingleStreamer) {
+        runCatching { s.stopStream() }
+        runCatching { s.close() }
+    }
+
+    private class Drop(val cause: Throwable?)
+
+    /** 송출이 끊길 때까지 기다린다: 새 오류가 오거나, 송출·연결 상태가 꺼지면 끊긴 것이다. */
+    private suspend fun awaitDrop(s: VideoOnlySingleStreamer, before: Throwable?): Drop = merge(
+        s.throwableFlow.filter { it != null && it !== before }.map { Drop(it) },
+        s.isStreamingFlow.filter { !it }.map { Drop(s.throwableFlow.value.takeIf { t -> t !== before }) },
+        s.isOpenFlow.filter { !it }.map { Drop(s.throwableFlow.value.takeIf { t -> t !== before }) },
+    ).first()
+
+    private fun isCameraFailure(t: Throwable): Boolean =
+        t is CameraException || t is CameraAccessException || t is SecurityException
+
+    private fun backCameraId(): String? {
+        val manager = context.getSystemService(CameraManager::class.java) ?: return null
+        return manager.cameraIdList.firstOrNull {
+            manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        }
+    }
+
+    /** 1080p 30fps H.264 를 못 하는 기기면 사유. 낮춰서 보내지 않는다 (추적 설정이 1920x1080 기준이다). */
+    private fun unsupportedReason(cameraId: String): String? {
+        val no = "이 폰은 1080p 30fps 송출을 지원하지 않아요"
+        val manager = context.getSystemService(CameraManager::class.java) ?: return no
+        val ch = manager.getCameraCharacteristics(cameraId)
+        val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+        if (sizes.none { it.width == CaptureProfile.WIDTH && it.height == CaptureProfile.HEIGHT }) return no
+        val fps = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+        if (fps.none { it.upper >= CaptureProfile.FPS }) return no
+        val encoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            info.isEncoder && info.supportedTypes.any { it.equals(CaptureProfile.MIME, ignoreCase = true) } &&
+                runCatching {
+                    info.getCapabilitiesForType(CaptureProfile.MIME).videoCapabilities
+                        ?.areSizeAndRateSupported(CaptureProfile.WIDTH, CaptureProfile.HEIGHT, CaptureProfile.FPS.toDouble())
+                }.getOrNull() == true
+        }
+        return if (encoder) null else no
+    }
+
+    private companion object {
+        /** 붙은 뒤 이만큼 버텨야 '송출 중' 으로 본다. */
+        const val CONFIRM_MS = 1_500L
+
+        /** startStream 이 돌아온 뒤 송출 상태가 켜지기를 기다리는 한도. */
+        const val START_WAIT_MS = 3_000L
+    }
+}

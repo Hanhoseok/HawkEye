@@ -52,6 +52,7 @@ sealed interface CaptureState {
 
     /** sinceMs: 서버에 붙은 시각 (폰 시계). */
     data class Live(val sinceMs: Long) : CaptureState
+    /** waitSec: 다시 붙기까지 남은 초 (0 = 지금 붙는 중). reason: 끊긴 까닭 (계정을 지운 문구). */
     data class Reconnecting(val attempt: Int, val waitSec: Int, val reason: String) : CaptureState
     data class Failed(val reason: String) : CaptureState
 
@@ -140,7 +141,8 @@ object CaptureText {
         CaptureState.Idle -> ""
         CaptureState.Starting -> "연결하는 중"
         is CaptureState.Live -> "송출 중 · ${elapsed(nowMs - state.sinceMs)}"
-        is CaptureState.Reconnecting -> "끊겼어요 · ${state.waitSec}초 뒤 다시 연결해요"
+        is CaptureState.Reconnecting ->
+            if (state.waitSec > 0) "끊겼어요 · ${state.waitSec}초 뒤 다시 연결해요" else "다시 연결하는 중"
         is CaptureState.Failed -> state.reason
     }
 

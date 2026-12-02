@@ -56,6 +56,17 @@ contains "  SRT 주소는 Tailscale IP" "srt://100.64.0.1:8890"
 not_contains "  송출 비밀번호를 출력하지 않음" "PubSecret123"
 not_contains "  보기 비밀번호를 출력하지 않음" "ReadSecret456"
 
+echo "== relay/mediamtx.server.yml (같은 카메라 겹침)"
+# 경로 블록(다음 경로 전까지)에 그 줄이 있는가
+path_has() { awk -v p="  $1:" -v want="$2" '$0==p{on=1;next} on&&/^  [^ #]/{on=0} on&&index($0,want){found=1} END{exit !found}' "$relay/mediamtx.server.yml"; }
+for cam in cam1 cam2; do
+  path_has "$cam" "overridePublisher: no" && ok "$cam 은 먼저 송출한 쪽을 지킴" || bad "$cam 은 먼저 송출한 쪽을 지킴" "overridePublisher: no 가 없음"
+  path_has "$cam" "record: true" && ok "$cam 녹화" || bad "$cam 녹화" "record: true 가 없음"
+done
+for cam in cam1_ai cam2_ai; do
+  path_has "$cam" "overridePublisher" && bad "$cam 은 밀어내기 허용 (파이프라인 재시작)" "overridePublisher 가 있음" || ok "$cam 은 밀어내기 허용 (파이프라인 재시작)"
+done
+
 echo "== deploy/run-alert.sh --check"
 good; sed -i 's/^HAWKEYE_API_KEY=.*/HAWKEYE_API_KEY=/' "$tmp/.env"
 expect_exit "API 키가 비면 거부" 2 "$deploy/run-alert.sh" --check

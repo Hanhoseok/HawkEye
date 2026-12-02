@@ -75,11 +75,16 @@ pathDefaults:
   recordDeleteAfter: 0s
 
 paths:
-  # 촬영 폰 원본 — 녹화한다
+  # 촬영 폰 원본 — 녹화한다.
+  # overridePublisher: no — 먼저 송출한 폰을 뒤에 온 송출이 끊지 못하게 한다 (기본값 true 는 새 송출이 기존 송출을 밀어낸다).
+  #   밀려난 폰이 자동 재접속으로 다시 빼앗으면 두 폰이 번갈아 끊기므로, 뒤에 온 쪽을 거절한다. Larix 로 보낼 때도 같다.
+  #   카메라를 바꿔 잡으려면 먼저 송출하던 폰에서 중지한다. 정리 없이 끊긴 폰은 10초쯤 뒤에야 다시 붙을 수 있다.
   cam1:
     record: true
+    overridePublisher: no
   cam2:
     record: true
+    overridePublisher: no
   # 파이프라인이 그린 AI 화면 — 녹화하지 않는다
   cam1_ai:
   cam2_ai:

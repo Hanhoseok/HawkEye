@@ -13,6 +13,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+        // 송출 라이브러리의 libsrt(.so)를 실제 폰(arm64)과 에뮬레이터(x86_64)용만 넣는다 — APK 50MB → 40MB
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,6 +44,9 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.rtsp)
     implementation(libs.media3.ui)
+    implementation(libs.streampack.core)
+    implementation(libs.streampack.ui)
+    implementation(libs.streampack.srt)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

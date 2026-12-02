@@ -15,10 +15,14 @@ import com.hawkeye.admin.domain.NotificationAction
 object Notifications {
     const val CHANNEL_ALERTS = "alerts"
     const val CHANNEL_CONNECTION = "connection"
+    const val CHANNEL_CAPTURE = "capture"
     const val SERVICE_ID = 1
+    const val CAPTURE_SERVICE_ID = 2
     const val EXTRA_CASE_ID = "caseId"
     /** 알림의 '라이브' 단추: 열 카메라 */
     const val EXTRA_LIVE_CAMERA = "liveCamera"
+    /** 송출 알림을 누르면 촬영 탭을 연다 */
+    const val EXTRA_OPEN_CAPTURE = "openCapture"
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -28,6 +32,10 @@ object Notifications {
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_CONNECTION, "서버 연결 상태", NotificationManager.IMPORTANCE_LOW),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_CAPTURE, "카메라 송출", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "이 폰의 카메라 영상을 서버로 보내는 동안 떠 있어요" },
         )
     }
 
@@ -42,6 +50,30 @@ object Notifications {
             .setShowWhen(false)
             .setContentIntent(openApp(context, null))
             .build()
+
+    /** 송출하는 동안 떠 있는 알림 (조용히). 주소·계정은 넣지 않는다. stop = '중지' 단추가 부를 것. */
+    fun capture(context: Context, title: String, text: String, stop: PendingIntent) =
+        NotificationCompat.Builder(context, CHANNEL_CAPTURE)
+            .setSmallIcon(R.drawable.ic_stat_hawkeye)
+            .setColor(ContextCompat.getColor(context, R.color.brand))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(openCapture(context))
+            .addAction(0, "중지", stop)
+            .build()
+
+    private fun openCapture(context: Context): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_OPEN_CAPTURE, true)
+        return PendingIntent.getActivity(
+            context, CAPTURE_REQUEST, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     fun handle(context: Context, action: NotificationAction) {
         val nm = NotificationManagerCompat.from(context)
@@ -94,4 +126,5 @@ object Notifications {
     }
 
     private const val LIVE_REQUEST_BASE = 1_000_000
+    private const val CAPTURE_REQUEST = 900_000
 }

@@ -168,6 +168,7 @@ class CaptureTest {
         assertEquals("연결하는 중", CaptureText.status(CaptureState.Starting, 0))
         assertEquals("송출 중 · 12:34", CaptureText.status(CaptureState.Live(1_000), 755_000))
         assertEquals("끊겼어요 · 4초 뒤 다시 연결해요", CaptureText.status(CaptureState.Reconnecting(2, 4, "Connection refused"), 0))
+        assertEquals("다시 연결하는 중", CaptureText.status(CaptureState.Reconnecting(2, 0, "Connection refused"), 0))
         assertEquals("다른 폰이 이 카메라로 송출 중이라 멈췄어요", CaptureText.status(CaptureState.Failed("다른 폰이 이 카메라로 송출 중이라 멈췄어요"), 0))
     }
 

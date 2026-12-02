@@ -13,6 +13,9 @@ serialization = "1.7.3"
 okhttp = "4.12.0"
 media3 = "1.4.1"
 junit = "4.13.2"
+# 촬영 탭 송출(SRT). 3.2.1 미만으로 내리지 말 것: 3.2.0 은 폰을 켠 지 95시간쯤 넘으면 MPEG-TS 시계(PCR) 계산이
+# 넘쳐 영상이 깨지고(#301), 회선이 느릴 때 인코더가 멈춘다(#302). 3.2.1 이 compileSdk 37 · AGP 9.1 이상을 요구한다.
+streampack = "3.2.1"
 
 [libraries]
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -33,6 +36,9 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-exoplayer-rtsp = { group = "androidx.media3", name = "media3-exoplayer-rtsp", version.ref = "media3" }
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
+streampack-core = { group = "io.github.thibaultbee.streampack", name = "streampack-core", version.ref = "streampack" }
+streampack-ui = { group = "io.github.thibaultbee.streampack", name = "streampack-ui", version.ref = "streampack" }
+streampack-srt = { group = "io.github.thibaultbee.streampack", name = "streampack-srt", version.ref = "streampack" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
