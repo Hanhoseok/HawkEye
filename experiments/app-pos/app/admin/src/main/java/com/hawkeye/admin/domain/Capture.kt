@@ -128,6 +128,30 @@ object CaptureRules {
         notLiveForMs > DISPLACED_AFTER_MS && serverSaysStreaming == true
 }
 
+/**
+ * '그 카메라를 받고 있는가' 를 어느 서버에 물을지 정한다 (T = 그 서버에 묻는 클라이언트).
+ *
+ * 송출 주소를 준 서버에 물어야 한다. 송출 중에 설정에서 서버 주소를 바꿔도 송출은 그대로 가므로,
+ * 수신 확인과 자리 빼앗김 판단도 그 송출이 끝날 때까지는 주소를 준 서버에 묻는다. 바꾼 설정은 주소를 다시 받을 때부터 쓴다.
+ */
+class CaptureServer<T>(private val current: () -> T) {
+    private var loaded: T? = null
+    private var session: T? = null
+
+    /** 화면에 보이는 송출 주소를 [server] 에서 받았다. */
+    fun onLoaded(server: T) {
+        loaded = server
+    }
+
+    /** 송출을 시작한다: 지금 화면의 주소를 준 서버를 이 송출의 서버로 붙잡는다. */
+    fun onStart() {
+        session = loaded ?: current()
+    }
+
+    /** capturing = 지금 송출 중인가 (연결·재접속 포함). 아니면 화면의 주소를 준 서버, 아직 받은 적이 없으면 지금 설정의 서버. */
+    fun toAsk(capturing: Boolean): T = (if (capturing) session else null) ?: loaded ?: current()
+}
+
 /** 서버가 영상을 받고 있는지 (표시만 한다. 이걸로 송출을 끊거나 다시 붙지 않는다). */
 enum class ServerReceive { Hidden, Confirmed, NotYet }
 

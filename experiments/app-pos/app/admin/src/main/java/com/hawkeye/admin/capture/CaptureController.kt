@@ -16,6 +16,7 @@ import com.hawkeye.admin.data.ApiClient
 import com.hawkeye.admin.domain.CaptureBackoff
 import com.hawkeye.admin.domain.CaptureProfile
 import com.hawkeye.admin.domain.CaptureRules
+import com.hawkeye.admin.domain.CaptureServer
 import com.hawkeye.admin.domain.CaptureState
 import com.hawkeye.admin.domain.PublishTarget
 import com.hawkeye.admin.domain.dropReason
@@ -94,14 +95,20 @@ class CaptureController(
     private var previewDetacher: (suspend () -> Unit)? = null
     private val lastStopAt = mutableMapOf<String, Long>()
 
-    /** 이 폰이 그 카메라 송출을 멈춘 지 얼마나 됐나 (멈춘 적 없으면 null). */
+    /** 수신 확인·자리 빼앗김을 물을 서버. 송출 중에는 설정을 바꿔도 송출 주소를 준 서버에 묻는다. */
+    private val server = CaptureServer(api)
+
+    /** 이 폰의 그 카메라 송출이 끝난 지 얼마나 됐나 (서버에 닿은 적이 없으면 null). */
     fun ownStopAgoMs(cameraId: String): Long? = lastStopAt[cameraId]?.let { clock() - it }
 
     fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /** 서버가 알려 주는 송출 주소 (계정 포함 — 화면은 메모리에만 둔다). 실패하면 ApiException 등을 던진다. */
-    suspend fun loadTargets(): List<PublishTarget> = usableTargets(api().publishTargets())
+    suspend fun loadTargets(): List<PublishTarget> {
+        val from = api()
+        return usableTargets(from.publishTargets()).also { server.onLoaded(from) }
+    }
 
     /** 촬영 탭이 보일 때 부른다: 카메라를 열고 고정 설정을 적용한다. 미리보기는 화면이 [streamer] 에 붙인다. */
     fun openCamera() {
@@ -131,6 +138,9 @@ class CaptureController(
      * 송출을 이어 가는 동안에는 뷰를 떼지 않는다: PreviewView.setVideoSourceProvider(null) 은 그 카메라에 '해제 예약'을 걸어,
      * 다음에 미리보기를 붙이는 순간 송출 중인 카메라가 닫힌다 (StreamPack 3.2.1 AbstractPreviewableSource.requestRelease).
      * 반대로 놓은 스트리머를 뷰가 붙든 채 남으면, 앱이 다시 보일 때 뷰가 그 카메라를 다시 열려 든다.
+     *
+     * 그래서 송출 중에 촬영 탭을 떠난 뷰는 떼지 못한 채 남는다 (스트리머의 소스 흐름을 구독한 채). 카메라를 놓으면 함께 사라진다.
+     * 뷰 하나를 앱 컨텍스트로 만들어 탭에 다시 넣어 쓰는 방식은 에뮬레이터에서 송출이 멎어 쓰지 않는다 (docs/design.md §12).
      */
     fun setPreviewDetacher(detach: suspend () -> Unit) {
         previewDetacher = detach
@@ -151,6 +161,7 @@ class CaptureController(
      */
     fun start(target: PublishTarget, landscapeRotation: Int) {
         if (_state.value.capturing) return
+        server.onStart()
         _target.value = target
         rotation = landscapeRotation
         _state.value = CaptureState.Starting
@@ -183,6 +194,7 @@ class CaptureController(
         val backoff = CaptureBackoff()
         var attempt = 0
         var notLiveSince = clock()
+        var liveEndedAt: Long? = null      // 이 폰의 송출이 서버에서 끝난 때 (한 번도 '송출 중' 이 아니었으면 null)
         var failure: String? = null
         try {
             while (failure == null) {
@@ -210,6 +222,7 @@ class CaptureController(
                         dropped = awaitDrop(s, before)
                         liveForMs = clock() - connectedAt
                         notLiveSince = clock()
+                        liveEndedAt = notLiveSince
                     }
                     dropped.cause
                 } catch (e: CancellationException) {
@@ -238,12 +251,14 @@ class CaptureController(
                 _state.value = CaptureState.Reconnecting(attempt, 0, reason)
             }
         } finally {
+            if (_state.value is CaptureState.Live) liveEndedAt = clock()       // 송출 중에 멈춤
             withContext(NonCancellable) {
                 mutex.withLock {
                     _streamer.value?.let { closeStream(it) }
                     if (!previewWanted) releaseStreamer()      // 촬영 탭이 보이지 않으면 카메라도 놓는다
                 }
-                lastStopAt[target.cameraId] = clock()
+                // 내 송출이 서버에 남긴 '송출 중' 만 봐준다. 붙지 못하고 끝났으면(계정 틀림·다른 폰이 차지) 봐줄 것이 없다
+                liveEndedAt?.let { lastStopAt[target.cameraId] = it }
                 runJob = null
                 _state.value = failure?.let { CaptureState.Failed(it) } ?: CaptureState.Idle
             }
@@ -252,7 +267,7 @@ class CaptureController(
 
     /** 서버가 그 카메라를 받고 있는가. 녹화가 꺼진 서버나 물어보지 못했을 때는 null. */
     suspend fun serverSaysStreaming(cameraId: String): Boolean? = runCatching {
-        api().config().streams.firstOrNull { it.cameraId == cameraId }?.live?.streaming
+        server.toAsk(_state.value.capturing).config().streams.firstOrNull { it.cameraId == cameraId }?.live?.streaming
     }.getOrNull()
 
     // --- 내부 (mutex 를 잡고 부른다) ---

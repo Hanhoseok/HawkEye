@@ -162,6 +162,33 @@ class CaptureTest {
         assertFalse(CaptureRules.displaced(notLiveForMs = 61_000, serverSaysStreaming = false))
     }
 
+    // --- 어느 서버에 묻는가 ---
+
+    @Test fun whileCapturingAsksTheServerThatGaveTheAddressEvenAfterSettingsChange() {
+        var settings = "A"
+        val server = CaptureServer { settings }
+        server.onLoaded("A")
+        server.onStart()
+        settings = "B"                                  // 송출 중에 설정에서 서버 주소를 바꿈
+        assertEquals("A", server.toAsk(capturing = true))
+        server.onLoaded("B")                            // 화면이 다시 만들어져 새 서버에서 주소를 받음
+        assertEquals("A", server.toAsk(capturing = true))
+        assertEquals("B", server.toAsk(capturing = false))   // 송출이 끝나면 화면의 주소를 준 서버
+        server.onStart()
+        assertEquals("B", server.toAsk(capturing = true))    // 다음 시작부터 새 서버
+    }
+
+    @Test fun beforeAnyAddressIsLoadedAsksTheServerInSettings() {
+        var settings = "A"
+        val server = CaptureServer { settings }
+        assertEquals("A", server.toAsk(capturing = false))
+        settings = "B"
+        assertEquals("B", server.toAsk(capturing = false))
+        server.onStart()                                // 주소를 받은 적 없이 시작하면 그때의 설정
+        settings = "C"
+        assertEquals("B", server.toAsk(capturing = true))
+    }
+
     // --- 서버 수신 확인 ---
 
     @Test fun serverReceiveIsShownOnlyWhileLiveAndKnown() {
