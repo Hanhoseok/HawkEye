@@ -13,6 +13,13 @@ import android.view.Surface
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -52,6 +59,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -67,6 +81,7 @@ import com.hawkeye.admin.domain.CaptureProfile
 import com.hawkeye.admin.domain.CaptureRules
 import com.hawkeye.admin.domain.CaptureState
 import com.hawkeye.admin.domain.CaptureText
+import com.hawkeye.admin.domain.CaptureZoom
 import com.hawkeye.admin.domain.PublishTarget
 import com.hawkeye.admin.domain.ServerReceive
 import com.hawkeye.admin.domain.landscapeRotation
@@ -304,7 +319,10 @@ fun CaptureScreen() {
 @Composable
 private fun BoxScope.PreviewContent(granted: Boolean, blocked: Boolean, streamer: VideoOnlySingleStreamer?, cameraProblem: String?,
                                     state: CaptureState, now: Long) {
-    if (granted && streamer != null) CameraPreview(streamer)
+    if (granted && streamer != null) {
+        CameraPreview(streamer)
+        ZoomTag(Modifier.align(Alignment.BottomEnd))
+    }
     when {
         !granted -> Veil(Icons.Rounded.PhotoCamera, "카메라 권한이 필요해요",
             if (blocked) "안드로이드 설정의 권한에서 카메라를 허용해 주세요" else "미리보기와 송출에 뒤쪽 카메라를 써요. 소리는 보내지 않아요")
@@ -325,17 +343,27 @@ private fun BoxScope.PreviewContent(granted: Boolean, blocked: Boolean, streamer
  * StreamPack 미리보기. 스트리머가 바뀌면 뷰도 새로 만든다 — 놓은 스트리머를 붙든 뷰를 다시 쓰지 않는다.
  * 뷰를 스트리머에서 떼는 일은 컨트롤러에 맡긴다 (카메라를 놓기 직전에만 뗀다. 까닭은 CaptureController.setPreviewDetacher).
  * 뷰가 가려지면(다른 탭·앱이 뒤로) 미리보기는 뷰가 스스로 멈춘다.
+ *
+ * 일반 카메라 앱처럼 두 손가락으로 벌려 확대하고, 눌러서 그 자리에 초점·밝기를 맞춘다. 둘 다 뷰가 직접 처리한다.
+ * 이 화면은 누른 자리에 고리를 그리고, 5초 뒤 평소 초점으로 되돌리라고 컨트롤러에 알린다 (뷰는 스스로 되돌리지 않는다 —
+ * 까닭은 CaptureController.focusTouched). 송출 중에도 되고 보내는 영상에 그대로 반영된다.
  */
 @Composable
-private fun CameraPreview(streamer: VideoOnlySingleStreamer) {
+private fun BoxScope.CameraPreview(streamer: VideoOnlySingleStreamer) {
     val context = LocalContext.current
     val controller = AppGraph.capture
+    var focus by remember { mutableStateOf<FocusMark?>(null) }
     key(streamer) {
         val preview = remember {
             PreviewView(context).apply {
-                enableZoomOnPinch = false       // 거치해 두고 쓴다. 손이 스쳐 화각·초점이 바뀌지 않게
-                enableTapToFocus = false
+                enableZoomOnPinch = true
+                enableTapToFocus = true
+                onTapToFocusTimeoutMs = 0       // 뷰의 자동 해제는 돌지 않는다 (제 작업을 스스로 취소한다). 컨트롤러가 되돌린다
                 scaleMode = PreviewView.ScaleMode.FIT
+                listener = object : PreviewView.PreviewListener {
+                    // 새로 연 카메라는 기본 화각이다. 미리보기가 돌기 시작하면 기억해 둔 배율로 되돌린다
+                    override fun onPreviewStarted() = controller.restoreZoom()
+                }
             }
         }
         DisposableEffect(preview) {
@@ -352,8 +380,72 @@ private fun CameraPreview(streamer: VideoOnlySingleStreamer) {
                 // 미리보기만 못 붙인 것 — 송출은 따로 간다
             }
         }
-        AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+        Box(
+            Modifier.matchParentSize().pointerInput(preview) {
+                watchTaps { at, oneFinger ->
+                    if (oneFinger) focus = FocusMark(at)
+                    controller.focusTouched()
+                }
+            },
+        ) {
+            AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+        }
     }
+    FocusRing(focus)
+}
+
+/** 초점을 맞추려고 누른 자리. 같은 자리를 다시 눌러도 고리가 새로 뜨게 누를 때마다 새로 만든다. */
+private class FocusMark(val at: Offset)
+
+/**
+ * 미리보기 뷰가 초점을 맞추는 손짓(길게 누르기 전에 손을 뗌)을 알린다: 마지막으로 뗀 자리와, 한 손가락만 썼는지.
+ * 이벤트를 쓰지 않고 지켜보기만 한다. 뷰는 두 손가락으로 빠르게 벌렸다 뗀 것도 누른 것으로 쳐서, 그때도 알린다 (고리는 한 손가락일 때만 그린다).
+ */
+private suspend fun PointerInputScope.watchTaps(onTap: (at: Offset, oneFinger: Boolean) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    var oneFinger = true
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.changes.size > 1) oneFinger = false       // 확대하는 중
+        if (event.changes.none { it.pressed }) {
+            val up = event.changes.firstOrNull { it.changedToUpIgnoreConsumed() }
+            if (up != null && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) onTap(up.position, oneFinger)
+            break
+        }
+    }
+}
+
+/** 누른 자리에 잠깐 떴다 사라지는 얇은 고리. */
+@Composable
+private fun BoxScope.FocusRing(mark: FocusMark?) {
+    if (mark == null) return
+    val progress = remember(mark) { Animatable(0f) }
+    LaunchedEffect(mark) { progress.animateTo(1f, tween(900)) }
+    val p = progress.value
+    if (p >= 1f) return
+    Canvas(Modifier.matchParentSize()) {
+        val radius = 26.dp.toPx() * (1.25f - 0.25f * (p * 4f).coerceAtMost(1f))      // 처음에 살짝 조여 든다
+        val alpha = (1f - (p - 0.6f) / 0.4f).coerceIn(0f, 1f)                         // 끝에서 흐려진다
+        drawCircle(Color.White, radius, mark.at, alpha, Stroke(1.5.dp.toPx()))
+    }
+}
+
+/** 확대 배율 표시. 누르면 기본 화각 ↔ 2배. 배율을 바꿀 수 없는 기기에서는 보이지 않는다. */
+@Composable
+private fun ZoomTag(modifier: Modifier = Modifier) {
+    val controller = AppGraph.capture
+    val zoom by controller.zoom.collectAsState()
+    val range by controller.zoomRange.collectAsState()
+    if (!CaptureZoom.available(range.start, range.endInclusive)) return
+    Box(
+        modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = if (CaptureZoom.changed(zoom)) "기본 화각으로" else "2배로 확대",
+                onClick = controller::toggleZoom,
+            )
+            .padding(10.dp),       // 표시보다 넉넉한 누름 영역
+    ) { VideoTag(CaptureZoom.label(zoom)) }
 }
 
 /** 송출 중 상태: 한 줄 상태, 끊긴 까닭, 서버 수신 확인. */

@@ -107,6 +107,7 @@ adb install -r admin/build/outputs/apk/debug/admin-debug.apk
 - 라이브 화면 주소는 서버의 `HAWKEYE_STREAMS` 에서 받는다.
 - **촬영 탭**: 폰 뒤쪽 카메라 영상을 서버로 보낸다 (Larix 대신). 카메라(cam1 전체 · cam2 선반)만 고르고 폰을 가로로 눕혀 '송출 시작'.
   주소는 서버의 `HAWKEYE_PUBLISH_STREAMS` 에서 받고, 화질은 1920x1080 · 30fps · H.264 · 5Mbps 로 고정이다.
+  미리보기를 두 손가락으로 벌리면 확대, 누르면 그 자리에 초점 · 밝기를 맞춘다 (보내는 영상도 같이 바뀐다. 배율은 폰이 기억한다).
   다른 탭 · 앱을 뒤로 · 화면을 꺼도 송출은 이어진다. 카메라 하나에 폰 하나 (`relay/README.md` 의 '촬영 폰', `docs/design.md` §12).
   에뮬레이터 뒤쪽 카메라는 1280x720 까지라 미리보기 없이 "1080p 30fps 송출을 지원하지 않아요" 가 뜬다 — 송출은 실제 폰에서 확인한다.
 - 렌탈 서버에 붙일 때: 폰에 Tailscale 을 켜고 서버 주소 `http://<서버 Tailscale IP>:8000`, API 키는 서버 `deploy/.env` 의 `HAWKEYE_API_KEY`.

@@ -8,6 +8,8 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.MeteringRectangle
 import android.media.MediaCodecList
 import android.os.SystemClock
 import android.util.Size
@@ -18,11 +20,14 @@ import com.hawkeye.admin.domain.CaptureProfile
 import com.hawkeye.admin.domain.CaptureRules
 import com.hawkeye.admin.domain.CaptureServer
 import com.hawkeye.admin.domain.CaptureState
+import com.hawkeye.admin.domain.CaptureZoom
 import com.hawkeye.admin.domain.PublishTarget
 import com.hawkeye.admin.domain.dropReason
 import com.hawkeye.admin.domain.scrubReason
 import com.hawkeye.admin.domain.usableTargets
 import io.github.thibaultbee.streampack.core.elements.sources.video.camera.CameraException
+import io.github.thibaultbee.streampack.core.elements.sources.video.camera.CameraSettings
+import io.github.thibaultbee.streampack.core.elements.sources.video.camera.ICameraSource
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
 import io.github.thibaultbee.streampack.core.streamers.single.cameraVideoOnlySingleStreamer
@@ -47,6 +52,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /**
  * 촬영 탭의 송출을 맡는다 (앱에 하나, AppGraph.capture). 카메라 → H.264 → MPEG-TS → SRT 는 StreamPack 이 한다.
@@ -59,6 +65,8 @@ class CaptureController(
     private val context: Context,
     private val api: () -> ApiClient,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    savedZoom: () -> Float = { 1f },
+    private val saveZoom: (Float) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -77,6 +85,35 @@ class CaptureController(
 
     /** 미리보기용 카메라를 열지 못한 까닭 (권한 없음·1080p 미지원 등). 열렸으면 null. 송출 실패([state])와는 따로 둔다. */
     val cameraProblem: StateFlow<String?> = _cameraProblem.asStateFlow()
+
+    private val _zoom = MutableStateFlow(1f)
+
+    /** 지금 확대 배율 (1 = 기본 화각). 미리보기를 두 손가락으로 벌리거나 [toggleZoom] 으로 바뀐다. 보내는 영상도 같이 바뀐다. */
+    val zoom: StateFlow<Float> = _zoom.asStateFlow()
+
+    private val _zoomRange = MutableStateFlow(1f..1f)
+
+    /** 이 카메라가 낼 수 있는 배율 범위. 카메라를 열기 전이거나 확대를 못 하는 기기는 1..1. */
+    val zoomRange: StateFlow<ClosedFloatingPointRange<Float>> = _zoomRange.asStateFlow()
+
+    /** 쓰려는 배율 = 마지막으로 맞춘 값 (폰에 기억한다). 새로 연 카메라는 기본 화각이라, 카메라가 돈 뒤에 이 값으로 되돌린다 ([restoreZoom]). */
+    private var wantedZoom = savedZoom()
+    private var zoomSaveJob: Job? = null
+    private val zoomListener = object : CameraSettings.Zoom.OnZoomChangedListener {
+        override fun onZoomChanged(zoomRatio: Float) {      // 카메라 쪽 스레드에서 온다
+            _zoom.value = zoomRatio
+            scope.launch {
+                wantedZoom = zoomRatio
+                zoomSaveJob?.cancel()
+                zoomSaveJob = launch {       // 손가락을 벌리는 도중의 값은 적지 않는다
+                    delay(ZOOM_SAVE_MS)
+                    saveZoom(zoomRatio)
+                }
+            }
+        }
+    }
+
+    private var focusResetJob: Job? = null
 
     private val _target = MutableStateFlow<PublishTarget?>(null)
 
@@ -155,6 +192,72 @@ class CaptureController(
         if (_state.value is CaptureState.Failed) _state.value = CaptureState.Idle
     }
 
+    /** 배율 표시를 눌렀을 때: 바꿔 둔 배율이면 기본 화각으로, 기본 화각이면 2배로. */
+    fun toggleZoom() {
+        val range = _zoomRange.value
+        applyZoom(CaptureZoom.onTap(_zoom.value, range.start, range.endInclusive))
+    }
+
+    /**
+     * 기억해 둔 배율로 되돌린다. 카메라가 돌기 시작한 뒤(미리보기 시작, 송출 시작)에 부른다 —
+     * 새로 연 카메라는 기본 화각이고, 카메라 세션이 돌기 전에는 배율을 넣을 수 없다. 아무 스레드에서나 불러도 된다.
+     */
+    fun restoreZoom() {
+        scope.launch {
+            val range = _zoomRange.value
+            val want = wantedZoom.coerceIn(range.start, range.endInclusive)
+            if (abs(want - _zoom.value) >= 0.01f) applyZoom(want)
+        }
+    }
+
+    @SuppressLint("MissingPermission")   // 스트리머가 있다 = 권한을 확인하고 카메라를 열었다
+    private fun applyZoom(ratio: Float) {
+        val zoom = cameraZoom(_streamer.value) ?: return
+        scope.launch {
+            // 한도를 둔다: 안드로이드 10 이하의 구현은 카메라의 답을 기다리는데, 세션이 돌지 않으면 답이 오지 않는다
+            runCatching { withTimeoutOrNull(ZOOM_WAIT_MS) { zoom.setZoomRatio(ratio) } }
+        }
+    }
+
+    private fun cameraZoom(s: VideoOnlySingleStreamer?): CameraSettings.Zoom? = cameraSettings(s)?.zoom
+
+    private fun cameraSettings(s: VideoOnlySingleStreamer?): CameraSettings? =
+        (s?.videoInput?.sourceFlow?.value as? ICameraSource)?.settings
+
+    /**
+     * 미리보기를 눌러 초점을 맞췄을 때 부른다 (맞추는 일은 미리보기 뷰가 한다): 잠시 뒤 평소 상태로 되돌린다.
+     *
+     * StreamPack 3.2.1 은 눌러 맞춘 뒤 스스로 돌아오지 않는다. 초점을 '한 번 맞추고 고정' 으로, 초점 · 밝기 기준을 누른 자리로 바꾼 채 둔다
+     * (자동 해제는 제 작업을 스스로 취소해 돌지 않고, 돌아도 모드와 기준 자리는 그대로다). 그대로 두면 거치해 둔 폰을 한 번 스친 것만으로
+     * 초점과 밝기가 그 자리에 묶인 채 송출된다. 그래서 여기서 연속 자동 초점과 화면 전체 기준으로 되돌린다.
+     */
+    fun focusTouched() {
+        val s = _streamer.value ?: return
+        focusResetJob?.cancel()
+        focusResetJob = scope.launch {
+            delay(FOCUS_HOLD_MS)
+            if (_streamer.value === s) resetFocus(s)
+        }
+    }
+
+    @SuppressLint("MissingPermission")   // 스트리머가 있다 = 권한을 확인하고 카메라를 열었다
+    private suspend fun resetFocus(s: VideoOnlySingleStreamer) {
+        val settings = cameraSettings(s) ?: return
+        val whole = listOf(MeteringRectangle(0, 0, 0, 0, 0))      // 무게 0 = 기준 자리 없음 (카메라 기본값)
+        runCatching {
+            withTimeoutOrNull(FOCUS_RESET_WAIT_MS) {
+                settings.focusMetering.cancelFocusAndMetering()
+                if (settings.focus.maxNumOfMeteringRegions > 0) settings.focus.setMeteringRegions(whole)
+                if (settings.exposure.maxNumOfMeteringRegions > 0) settings.exposure.setMeteringRegions(whole)
+                if (settings.whiteBalance.maxNumOfMeteringRegions > 0) settings.whiteBalance.setMeteringRegions(whole)
+                // StreamPack 이 카메라를 열 때 넣는 초점 모드와 같다 (CameraSource: 되는 기기면 연속 자동 초점)
+                if (CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO in settings.focus.availableAutoModes) {
+                    settings.focus.setAutoMode(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                }
+            }
+        }
+    }
+
     /**
      * 송출 시작. 앱이 보이는 상태(버튼을 누른 때)에서만 부른다 — 안드로이드 14 는 카메라 서비스를 뒤에서 시작할 수 없다.
      * landscapeRotation = 지금 화면의 가로 방향 (Surface.ROTATION_90 또는 270). 송출 중에는 이 방향으로 고정한다.
@@ -218,6 +321,7 @@ class CaptureController(
                     else withTimeoutOrNull(CONFIRM_MS) { awaitDrop(s, before) }
                     if (dropped == null) {
                         _state.value = CaptureState.Live(sinceMs = connectedAt)
+                        restoreZoom()       // 촬영 탭이 가려진 채 카메라를 새로 열었을 때 (보이는 동안은 미리보기가 돌 때 이미 되돌렸다)
                         attempt = 0
                         dropped = awaitDrop(s, before)
                         liveForMs = clock() - connectedAt
@@ -297,6 +401,10 @@ class CaptureController(
                 throw t
             }
             _streamer.value = s
+            val zoom = cameraZoom(s)
+            _zoomRange.value = runCatching { zoom?.availableRatioRange?.let { it.lower..it.upper } }.getOrNull() ?: 1f..1f
+            _zoom.value = 1f        // 새로 연 카메라는 기본 화각이다
+            zoom?.addListener(zoomListener)
             null
         } catch (e: CancellationException) {
             throw e
@@ -308,7 +416,11 @@ class CaptureController(
     private suspend fun releaseStreamer() {
         val s = _streamer.value ?: return
         runCatching { previewDetacher?.invoke() }      // 놓은 스트리머를 뷰가 붙든 채 남지 않게, 먼저 뗀다
+        cameraZoom(s)?.removeListener(zoomListener)
+        focusResetJob?.cancel()
         _streamer.value = null
+        _zoomRange.value = 1f..1f
+        _zoom.value = 1f
         runCatching { s.release() }
     }
 
@@ -362,5 +474,17 @@ class CaptureController(
 
         /** startStream 이 돌아온 뒤 송출 상태가 켜지기를 기다리는 한도. */
         const val START_WAIT_MS = 3_000L
+
+        /** 배율을 넣고 카메라의 답을 기다리는 한도. */
+        const val ZOOM_WAIT_MS = 2_000L
+
+        /** 배율이 이만큼 그대로면 폰에 적는다. */
+        const val ZOOM_SAVE_MS = 500L
+
+        /** 눌러 맞춘 초점 · 밝기를 이만큼 둔 뒤 평소 상태로 되돌린다. */
+        const val FOCUS_HOLD_MS = 5_000L
+
+        /** 되돌리는 요청들의 답을 기다리는 한도. */
+        const val FOCUS_RESET_WAIT_MS = 3_000L
     }
 }

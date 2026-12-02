@@ -189,6 +189,31 @@ class CaptureTest {
         assertEquals("B", server.toAsk(capturing = true))
     }
 
+    // --- 확대 ---
+
+    @Test fun zoomLabelReadsLikeACameraApp() {
+        assertEquals("1x", CaptureZoom.label(1f))
+        assertEquals("1x", CaptureZoom.label(1.04f))
+        assertEquals("1.4x", CaptureZoom.label(1.44f))
+        assertEquals("2x", CaptureZoom.label(1.96f))
+        assertEquals("0.6x", CaptureZoom.label(0.6f))
+        assertEquals("10x", CaptureZoom.label(10f))
+    }
+
+    @Test fun tappingTheZoomLabelGoesToTwiceOrBackToNormal() {
+        assertEquals(2f, CaptureZoom.onTap(1f, min = 1f, max = 8f))
+        assertEquals(1f, CaptureZoom.onTap(2f, min = 1f, max = 8f))
+        assertEquals(1f, CaptureZoom.onTap(3.7f, min = 1f, max = 8f))
+        assertEquals(1f, CaptureZoom.onTap(0.6f, min = 0.6f, max = 8f))     // 넓게 잡아 둔 것도 기본 화각으로
+        assertEquals(1.5f, CaptureZoom.onTap(1f, min = 1f, max = 1.5f))     // 기기 한도까지만
+    }
+
+    @Test fun zoomIsOfferedOnlyWhenTheCameraCanZoom() {
+        assertFalse(CaptureZoom.available(1f, 1f))
+        assertTrue(CaptureZoom.available(1f, 4f))
+        assertTrue(CaptureZoom.available(0.6f, 1f))
+    }
+
     // --- 서버 수신 확인 ---
 
     @Test fun serverReceiveIsShownOnlyWhileLiveAndKnown() {

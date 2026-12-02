@@ -3,6 +3,7 @@ package com.hawkeye.admin.domain
 import com.hawkeye.admin.data.PublishTargetDto
 import java.net.URI
 import java.net.URLDecoder
+import kotlin.math.roundToInt
 
 /**
  * 촬영 탭 송출 설정. 프로젝트에서 쓰는 값으로 고정한다 — 화면에서 바꾸지 않는다.
@@ -150,6 +151,27 @@ class CaptureServer<T>(private val current: () -> T) {
 
     /** capturing = 지금 송출 중인가 (연결·재접속 포함). 아니면 화면의 주소를 준 서버, 아직 받은 적이 없으면 지금 설정의 서버. */
     fun toAsk(capturing: Boolean): T = (if (capturing) session else null) ?: loaded ?: current()
+}
+
+/** 확대 배율 (1 = 기본 화각). 미리보기를 두 손가락으로 벌리거나 배율 표시를 눌러 바꾼다. 보내는 영상도 같이 바뀐다. */
+object CaptureZoom {
+    /** 배율 표시를 눌렀을 때 기본 화각에서 가는 배율. */
+    const val STEP = 2f
+
+    /** 1.0 → "1x", 1.44 → "1.4x", 0.6 → "0.6x". */
+    fun label(ratio: Float): String {
+        val tenths = (ratio * 10).roundToInt()
+        return if (tenths % 10 == 0) "${tenths / 10}x" else "${tenths / 10}.${tenths % 10}x"
+    }
+
+    /** 기본 화각이 아닌가 (표시가 "1x" 가 아닌가). */
+    fun changed(ratio: Float): Boolean = (ratio * 10).roundToInt() != 10
+
+    /** 배율 표시를 눌렀을 때 갈 배율: 바꿔 둔 배율이면 기본 화각으로, 기본 화각이면 2배로 (기기 범위 안에서). */
+    fun onTap(ratio: Float, min: Float, max: Float): Float = (if (changed(ratio)) 1f else STEP).coerceIn(min, max)
+
+    /** 이 기기에서 배율을 바꿀 수 있는가. */
+    fun available(min: Float, max: Float): Boolean = max - min >= 0.1f
 }
 
 /** 서버가 영상을 받고 있는지 (표시만 한다. 이걸로 송출을 끊거나 다시 붙지 않는다). */

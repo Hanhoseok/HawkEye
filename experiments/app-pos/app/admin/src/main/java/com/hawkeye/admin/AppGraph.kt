@@ -25,6 +25,9 @@ object AppGraph {
         val s = settings
         alerts = AlertRepository { ApiClient(s.settings.value) }
         library = LibraryRepository { ApiClient(s.settings.value) }
-        capture = CaptureController(context.applicationContext, api = { ApiClient(s.settings.value) })
+        capture = CaptureController(
+            context.applicationContext, api = { ApiClient(s.settings.value) },
+            savedZoom = { s.captureZoom }, saveZoom = { s.captureZoom = it },
+        )
     }
 }
