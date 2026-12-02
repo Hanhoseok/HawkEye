@@ -92,4 +92,12 @@ class ProtocolTest {
         assertEquals(9, Protocol.parseRetryAfter("""{"detail": "not_ready", "retry_after": 9}"""))
         assertNull(Protocol.parseRetryAfter("not json"))
     }
+
+    @Test fun parsesPublishTargets() {
+        val t = Protocol.parsePublish(Fixtures.read("publish.json"))
+        assertEquals(listOf("cam1", "cam2"), t.map { it.cameraId })
+        assertEquals("srt://100.64.0.1:8890?streamid=publish:cam1:pubuser:PubSecret123", t[0].url)
+        assertEquals(emptyList<PublishTargetDto>(), Protocol.parsePublish("""{"targets":[]}"""))
+        assertEquals(emptyList<PublishTargetDto>(), Protocol.parsePublish("{}"))
+    }
 }

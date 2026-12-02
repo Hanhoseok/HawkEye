@@ -187,4 +187,25 @@ class ApiClientTest {
         server.enqueue(MockResponse().setResponseCode(401))
         assertEquals(VideoState.Unavailable("API 키가 맞지 않습니다"), api.videoState(url))
     }
+
+    // --- 촬영 탭 송출 주소 ---
+
+    @Test fun publishTargetsSendsKeyAndParses() = runTest {
+        server.enqueue(MockResponse().setBody(Fixtures.read("publish.json")))
+        val targets = api.publishTargets()
+        val req = server.takeRequest()
+        assertEquals("/api/publish", req.path)
+        assertEquals("secret", req.getHeader("X-API-Key"))
+        assertEquals(listOf("cam1", "cam2"), targets.map { it.cameraId })
+    }
+
+    @Test fun publishTargetsFailuresCarryCodeAndReason() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":"API 키가 필요합니다"}"""))
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"Not Found"}"""))
+        server.enqueue(MockResponse().setResponseCode(503)
+            .setBody("""{"detail":"publish_unavailable: API 키가 설정된 서버에서만 송출 주소를 줍니다 (HAWKEYE_API_KEY)"}"""))
+        val errors = List(3) { runCatching { api.publishTargets() }.exceptionOrNull() as ApiException }
+        assertEquals(listOf(401, 404, 503), errors.map { it.code })
+        assertEquals(listOf(null, null, "publish_unavailable"), errors.map { it.reason })
+    }
 }
