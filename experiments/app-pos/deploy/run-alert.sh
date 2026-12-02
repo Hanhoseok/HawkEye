@@ -36,6 +36,14 @@ export HAWKEYE_CLIPS="${HAWKEYE_CLIPS:-$data/clips}"
 export HAWKEYE_PLAYBACK_URL="${HAWKEYE_PLAYBACK_URL:-http://127.0.0.1:9996}"
 export HAWKEYE_RECORDINGS="${HAWKEYE_RECORDINGS:-$HOME/hawkeye/recordings}"
 export HAWKEYE_LIBRARY="${HAWKEYE_LIBRARY:-$data/library}"
+# 관리자 앱 촬영 탭이 영상을 보낼 주소 (Larix 에 넣던 것과 같다). 송출 계정이 있으면 cam1 · cam2 를 만든다.
+# 카메라를 늘리려면 HAWKEYE_PUBLISH_STREAMS 를 직접 준다 (적은 카메라 수만큼 폰이 동시에 보낼 수 있다).
+if [ -z "${HAWKEYE_PUBLISH_STREAMS:-}" ] && [ -n "${HAWKEYE_PUBLISH_USER:-}" ] && [ -n "${HAWKEYE_PUBLISH_PASS:-}" ]; then
+  pub="srt://$bind_ip:8890?streamid=publish"
+  acct="$HAWKEYE_PUBLISH_USER:$HAWKEYE_PUBLISH_PASS"
+  HAWKEYE_PUBLISH_STREAMS="cam1=$pub:cam1:$acct,cam2=$pub:cam2:$acct"
+fi
+export HAWKEYE_PUBLISH_STREAMS="${HAWKEYE_PUBLISH_STREAMS:-}"
 
 py="${HAWKEYE_PYTHON:-$app_pos/server/.venv/bin/python}"
 [ -x "$py" ] || die "경보 서버 가상환경이 없습니다: $py (relay/README.md '렌탈 서버' 참고)"
@@ -44,6 +52,11 @@ echo "[run-alert] 주소      : http://$bind_ip:8000  (관리자 앱 설정에 �
 echo "[run-alert] 데이터    : $data"
 echo "[run-alert] 라이브    : $(echo "$HAWKEYE_STREAMS" | sed -E 's#//[^@/]+@#//<보기 계정>@#g')"
 echo "[run-alert] AI 화면   : $(echo "$HAWKEYE_AI_STREAMS" | sed -E 's#//[^@/]+@#//<보기 계정>@#g')"
+if [ -n "$HAWKEYE_PUBLISH_STREAMS" ]; then   # 주소의 ? 뒤(송출 계정 · 비밀번호)는 통째로 가린다
+  echo "[run-alert] 촬영 송출 : $(echo "$HAWKEYE_PUBLISH_STREAMS" | sed -E 's#//[^@/,]+@#//<송출 계정>@#g; s#\?[^,]*#?streamid=<송출 계정 가림>#g')"
+else
+  echo "[run-alert] 촬영 송출 : 없음 — 앱 촬영 탭을 쓰려면 HAWKEYE_PUBLISH_USER/PASS 또는 HAWKEYE_PUBLISH_STREAMS"
+fi
 echo "[run-alert] 재생 API  : $HAWKEYE_PLAYBACK_URL"
 echo "[run-alert] 보관함    : $HAWKEYE_LIBRARY  (넣기: python -m hawkeye_server.library import --help)"
 [ "$check_only" = 1 ] && exit 0

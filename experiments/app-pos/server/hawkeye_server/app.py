@@ -55,6 +55,9 @@ class Settings:
     chunk_cache_hours: float = 1.0
     max_chunk_sec: float = 120.0
     library_dir: Path | None = None
+    publish: list[dict[str, str]] = field(default_factory=list)
+    """관리자 앱 촬영 탭이 영상을 보낼 SRT 주소 (송출 계정 포함). [{"camera_id": "cam1", "url": "srt://..."}]
+    /api/publish 로만 내려주고 /api/config 에는 넣지 않는다."""
     """보관함(촬영 영상 폴더) 위치. 없으면 보관함 기능을 끈다 (docs/design.md §11)."""
 
 
@@ -263,6 +266,20 @@ def create_app(settings: Settings, *, playback_transport: httpx.BaseTransport | 
                     except RecordingsUnavailable:
                         s["live"] = None
         return {"streams": streams, "recordings": recordings is not None}
+
+    # --- 촬영 탭 송출 주소 (docs/design.md §12) ---
+
+    def require_publish_key(x_api_key: str | None = Header(default=None)) -> None:
+        """송출 주소에는 남의 영상 자리를 차지할 수 있는 송출 계정이 들어 있다.
+        키가 없는 서버는 다른 API 를 누구에게나 여는데(require_key), 이것까지 열리면 안 된다."""
+        if not settings.api_key:
+            raise HTTPException(status_code=503, detail="publish_unavailable: API 키가 설정된 서버에서만 "
+                                                        "송출 주소를 줍니다 (HAWKEYE_API_KEY)")
+        require_key(x_api_key)
+
+    @app.get("/api/publish", dependencies=[Depends(require_publish_key)])
+    def publish_targets() -> dict[str, Any]:
+        return {"targets": [{"camera_id": t["camera_id"], "url": t["url"]} for t in settings.publish]}
 
     # --- 녹화 (docs/design.md §10) ---
 

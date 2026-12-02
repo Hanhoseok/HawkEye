@@ -173,6 +173,67 @@ def test_api_key_is_required_when_configured(make_client):
     assert c.get("/healthz").status_code == 200
 
 
+# --- 촬영 탭 송출 주소 (/api/publish) ---
+
+PUBLISH = [{"camera_id": "cam1", "url": "srt://100.64.0.1:8890?streamid=publish:cam1:pubuser:PubSecret123"},
+           {"camera_id": "cam2", "url": "srt://100.64.0.1:8890?streamid=publish:cam2:pubuser:PubSecret123"}]
+KEY = {"X-API-Key": "secret"}
+
+
+def test_publish_targets_are_given_to_a_client_with_the_api_key(make_client):
+    c = make_client(api_key="secret", publish=PUBLISH)
+    r = c.get("/api/publish", headers=KEY)
+    assert r.status_code == 200
+    assert r.json() == {"targets": PUBLISH}
+
+
+def test_publish_targets_need_the_api_key(make_client):
+    c = make_client(api_key="secret", publish=PUBLISH)
+    for headers in ({}, {"X-API-Key": "wrong"}, {"X-API-Key": ""}):
+        r = c.get("/api/publish", headers=headers)
+        assert r.status_code == 401
+        assert "srt://" not in r.text and "PubSecret123" not in r.text
+
+
+def test_publish_targets_empty_when_not_configured(make_client):
+    c = make_client(api_key="secret")
+    assert c.get("/api/publish", headers=KEY).json() == {"targets": []}
+
+
+def test_publish_targets_refused_on_a_server_without_api_key(make_client):
+    """키가 없는 서버는 다른 API 를 누구에게나 연다. 송출 계정까지 열리면 안 된다."""
+    c = make_client(publish=PUBLISH)
+    for headers in ({}, {"X-API-Key": "anything"}):
+        r = c.get("/api/publish", headers=headers)
+        assert r.status_code == 503
+        assert r.json()["detail"].startswith("publish_unavailable")
+        assert "srt://" not in r.text and "PubSecret123" not in r.text and "pubuser" not in r.text
+
+
+def test_publish_targets_refused_when_the_api_key_is_an_empty_string(make_client):
+    c = make_client(api_key="", publish=PUBLISH)
+    for headers in ({}, {"X-API-Key": ""}):
+        assert c.get("/api/publish", headers=headers).status_code == 503
+
+
+def test_publish_targets_refused_when_the_api_key_env_is_empty(tmp_path):
+    from hawkeye_server.__main__ import settings_from_env
+    s = settings_from_env({"HAWKEYE_API_KEY": "", "HAWKEYE_DB": str(tmp_path / "a.db"),
+                           "HAWKEYE_SNAPSHOTS": str(tmp_path / "snap"),
+                           "HAWKEYE_PUBLISH_STREAMS": f"cam1={PUBLISH[0]['url']}"})
+    r = TestClient(create_app(s)).get("/api/publish")
+    assert r.status_code == 503
+    assert "PubSecret123" not in r.text
+
+
+def test_config_never_carries_publish_addresses(make_client):
+    c = make_client(api_key="secret", publish=PUBLISH,
+                    streams=[{"camera_id": "cam1", "url": "rtsp://10.0.0.2:8554/cam1"}])
+    text = c.get("/api/config", headers=KEY).text
+    for word in ("srt://", "PubSecret123", "pubuser", "publish"):
+        assert word not in text
+
+
 def test_websocket_pushes_case_updates_with_notify_flag(client):
     with client.websocket_connect("/ws") as ws:
         client.post("/api/events", json=body("WARNING"))
