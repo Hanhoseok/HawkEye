@@ -1,0 +1,24 @@
+camera: angle0
+note: 5차 촬영 바닥 지도 (sync_floor.py --shoot 5 calibrate). 보정점 = 바닥 노란 메모지 4장 (area_setting.mp4,
+  3차와 다른 자리). cm 는 실측이 아니다 — 5차와 3차 area_setting 의 바닥 무늬를 맞춰 3차 바닥 좌표로 옮긴 값 (3차 구역
+  cm 를 그대로 쓰려고, scripts/shoots.py).
+calibration:
+  image:
+  - - 0.10894
+    - 0.76162
+  - - 0.08186
+    - 0.95881
+  - - 0.63435
+    - 0.72581
+  - - 0.6777
+    - 0.86984
+  floor:
+  - - -2.1
+    - -16.8
+  - - 65.0
+    - -6.0
+  - - -2.6
+    - 89.3
+  - - 41.6
+    - 91.7
+zones: []

@@ -160,7 +160,7 @@ def calibrate(floor_cm: list[tuple[float, float]], points: dict[str, list[tuple[
         for line in warn:
             print(f"  {cam} {line}")
         print(f"{cam}: 표시 중심 " + ", ".join(f"P{i}({x:.1f},{y:.1f})" for i, (x, y) in enumerate(centers, 1)))
-        fm = FloorMap(cam, [(x / w, y / h) for x, y in centers], floor_cm, note=CALIB_NOTE[MARKER])
+        fm = FloorMap(cam, [(x / w, y / h) for x, y in centers], floor_cm, note=CALIB_NOTE_BY_SHOOT.get(SHOOT, CALIB_NOTE[MARKER]))
         fm.save(ZONES / f"floor_{cam}.yaml")
         maps[cam], images[cam] = fm, img
         save_image(OUT / f"calib_{cam}.jpg", draw_grid(img.copy(), fm, centers))
@@ -177,6 +177,12 @@ CALIB_NOTE = {
               "cm 는 실측이 아니다 — 3차와 4차 area_setting 의 바닥 무늬를 맞춰 3차 바닥 좌표로 옮긴 값 (3차 구역 cm 를 그대로 쓰려고). "
               "실측이 생기면 sync_floor.py --shoot 4 calibrate --floor 로 바꾸고 floor.yaml 의 구역 cm 도 다시 잡는다."),
 }
+
+CALIB_NOTE_BY_SHOOT = {
+    5: ("5차 촬영 바닥 지도 (sync_floor.py --shoot 5 calibrate). 보정점 = 바닥 노란 메모지 4장 (area_setting.mp4, 3차와 다른 자리). "
+        "cm 는 실측이 아니다 — 5차와 3차 area_setting 의 바닥 무늬를 맞춰 3차 바닥 좌표로 옮긴 값 (3차 구역 cm 를 그대로 쓰려고, scripts/shoots.py)."),
+}
+"""바닥 표시 색만으로는 설명이 맞지 않는 회차 (5차는 노란 메모지지만 cm 를 3차 좌표로 옮겨 적는다)."""
 
 
 def draw_grid(img: np.ndarray, fm: FloorMap, centers, step: float = 30.0, span=(-300, 400)) -> np.ndarray:

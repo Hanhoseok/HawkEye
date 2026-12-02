@@ -56,13 +56,14 @@ OUT = ROOT / "outputs" / "dual_eval_pose3"
 ZONES = ROOT / "zones" / "store01_dual"
 LABELS = ROOT / "labels" / "store01_dual"
 STRIDE = {"angle1": 4, "angle0": 2}
-RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4"}
+RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4", 5: "dual_eval_shoot5"}
 """회차의 기본 실행 기록 (outputs/ 아래) — 회귀 검사 기준 · 분석 도구의 회차 보기가 이것을 읽는다.
 3차는 **상품 모델 기록**이다 (후속 56, 2026-11-20 사용자 결정): 최종 판정은 상품 모델 기록 + 센서 로그 + 결제 로그로 낸다.
 일반 탐지 모델로 만든 예전 기준 기록은 outputs/dual_eval_shoot3 (상품 모델 기록을 만드는 재료로 남아 있다)."""
 PRODUCT_MODEL = "training/products/handoff/products-model-v2/yolov8n_1280_v2.pt"
 """3차 상품 탐지 모델 (2차 yolov8n, 3종). 저장소에 없다 (handoff/ 는 올리지 않는다) — 기록을 새로 만들 때만 필요하고 판정(judge)에는 필요 없다."""
-JUDGE_FILES = {2: "store01_dual_judge.yaml", 3: "store01_shoot3_judge.yaml", 4: "store01_shoot4_judge.yaml"}
+JUDGE_FILES = {2: "store01_dual_judge.yaml", 3: "store01_shoot3_judge.yaml", 4: "store01_shoot4_judge.yaml",
+               5: "store01_shoot5_judge.yaml"}
 JUDGE_FILE: Path | None = ROOT / "configs" / JUDGE_FILES[2]
 """분석 도구의 '수치 조정'에서 적용한 판정 값 (절.키: 값). 없으면 코드의 기본 그대로. None 이면 읽지 않는다.
 촬영 회차마다 파일이 다르다 (set_profile)."""

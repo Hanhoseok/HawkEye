@@ -1,0 +1,44 @@
+pair,video,reference,offset_ms,method,checked_by,note
+C01,4(angle0)/C01.mp4,4(angle1)/C01.mp4,-726.6,audio+chime,,소리 -727ms 피크 1.88; 결제 소리 -736ms; 녹화 시각 -661ms
+C02,4(angle0)/C02.mp4,4(angle1)/C02.mp4,-125.3,audio+chime,,소리 -125ms 피크 1.60; 결제 소리 -144ms; 녹화 시각 +21ms
+C03,4(angle0)/C03.mp4,4(angle1)/C03.mp4,-162.2,audio+chime,,소리 -162ms 피크 1.57; 결제 소리 -176ms; 녹화 시각 +915ms
+C04,4(angle0)/C04.mp4,4(angle1)/C04.mp4,-680.8,audio+chime,,소리 -681ms 피크 2.12; 결제 소리 -672ms; 녹화 시각 +360ms
+C05,4(angle0)/C05.mp4,4(angle1)/C05.mp4,-388.2,audio+chime,,소리 -388ms 피크 1.67; 결제 소리 -416ms; 녹화 시각 -320ms
+C06,4(angle0)/C06.mp4,4(angle1)/C06.mp4,8.9,audio+chime,,소리 +9ms 피크 1.34; 결제 소리 -16ms; 녹화 시각 +64ms
+C10,4(angle0)/C10.mp4,4(angle1)/C10.mp4,149.3,audio-low,,소리 -20ms 피크 1.02; 결제 소리 없음; 녹화 시각 +149ms — 확인 필요: 소리 피크 약함 · 결제 소리 없음
+C11,4(angle0)/C11.mp4,4(angle1)/C11.mp4,-281.6,audio+chime,,소리 -282ms 피크 1.34; 결제 소리 -304ms; 녹화 시각 +1043ms
+C12,4(angle0)/C12.mp4,4(angle1)/C12.mp4,-675.9,audio+chime,,"소리 -676ms 피크 2.28; 결제 소리 -688ms, -688ms; 녹화 시각 -640ms"
+C13,4(angle0)/C13.mp4,4(angle1)/C13.mp4,18.2,audio+chime,,"소리 +18ms 피크 1.39; 결제 소리 +32ms, +16ms; 녹화 시각 +1107ms"
+C14,4(angle0)/C14.mp4,4(angle1)/C14.mp4,-323.8,audio+chime,,"소리 -324ms 피크 1.88; 결제 소리 -304ms, -304ms; 녹화 시각 +787ms"
+C15,4(angle0)/C15.mp4,4(angle1)/C15.mp4,-26.8,audio+chime,,"소리 -27ms 피크 1.45; 결제 소리 -32ms, -48ms; 녹화 시각 +1291ms"
+C16,4(angle0)/C16.mp4,4(angle1)/C16.mp4,-84.1,audio,,소리 -84ms 피크 1.40; 결제 소리 없음; 녹화 시각 -64ms
+C17,4(angle0)/C17.mp4,4(angle1)/C17.mp4,-67.4,audio,,소리 -67ms 피크 1.70; 결제 소리 없음; 녹화 시각 +749ms
+C18,4(angle0)/C18.mp4,4(angle1)/C18.mp4,29.1,audio+chime,,소리 +29ms 피크 1.62; 결제 소리 +16ms; 녹화 시각 +1277ms
+C19,4(angle0)/C19.mp4,4(angle1)/C19.mp4,23.8,audio+chime,,"소리 +24ms 피크 1.70; 결제 소리 +32ms, +32ms; 녹화 시각 +677ms"
+C20,4(angle0)/C20.mp4,4(angle1)/C20.mp4,-5.2,audio+chime,,"소리 -5ms 피크 1.89; 결제 소리 +0ms, +0ms; 녹화 시각 +1085ms"
+C21,4(angle0)/C21.mp4,4(angle1)/C21.mp4,-50.1,audio+chime,,소리 -50ms 피크 1.60; 결제 소리 -48ms; 녹화 시각 +408ms
+L1,4(angle0)/L1.mp4,4(angle1)/L1.mp4,54.2,audio+chime,,"소리 +54ms 피크 1.75; 결제 소리 +32ms, +48ms; 녹화 시각 +107ms"
+N01,4(angle0)/N01.mp4,4(angle1)/N01.mp4,-140.2,audio+chime,,소리 -140ms 피크 1.83; 결제 소리 -160ms; 녹화 시각 -64ms
+N02,4(angle0)/N02.mp4,4(angle1)/N02.mp4,-76.9,audio+chime,,소리 -77ms 피크 1.55; 결제 소리 -80ms; 녹화 시각 +0ms
+N03,4(angle0)/N03.mp4,4(angle1)/N03.mp4,86.6,audio+chime,,소리 +87ms 피크 1.56; 결제 소리 +96ms; 녹화 시각 +1171ms
+N04,4(angle0)/N04.mp4,4(angle1)/N04.mp4,-45.9,audio+chime,,소리 -46ms 피크 2.08; 결제 소리 -64ms; 녹화 시각 +957ms
+N05,4(angle0)/N05.mp4,4(angle1)/N05.mp4,-9.8,audio+chime,,소리 -10ms 피크 2.04; 결제 소리 -16ms; 녹화 시각 +0ms
+N06,4(angle0)/N06.mp4,4(angle1)/N06.mp4,22.0,audio,,소리 +22ms 피크 1.69; 결제 소리 없음; 녹화 시각 +827ms
+N08-1,4(angle0)/N08-1.mp4,4(angle1)/N08-1.mp4,-47.9,audio+chime,,"소리 -48ms 피크 2.02; 결제 소리 -64ms, -48ms; 녹화 시각 -43ms"
+N08-2,4(angle0)/N08-2.mp4,4(angle1)/N08-2.mp4,-1.9,audio+chime,,"소리 -2ms 피크 1.86; 결제 소리 +0ms, -16ms; 녹화 시각 +1043ms"
+N09,4(angle0)/N09.mp4,4(angle1)/N09.mp4,0.2,audio+chime,,소리 +0ms 피크 2.13; 결제 소리 -16ms; 녹화 시각 +363ms
+N10-1,4(angle0)/N10-1.mp4,4(angle1)/N10-1.mp4,17.2,audio+chime,,소리 +17ms 피크 1.89; 결제 소리 +32ms; 녹화 시각 +1043ms
+N10-2,4(angle0)/N10-2.mp4,4(angle1)/N10-2.mp4,101.2,audio+chime,,소리 +101ms 피크 1.90; 결제 소리 +64ms; 녹화 시각 +235ms
+N11,4(angle0)/N11.mp4,4(angle1)/N11.mp4,-74.4,audio,,소리 -74ms 피크 2.14; 결제 소리 없음; 녹화 시각 -85ms
+N12,4(angle0)/N12.mp4,4(angle1)/N12.mp4,-1500.1,audio+chime,,소리 -1500ms 피크 1.72; 결제 소리 -1504ms; 녹화 시각 -1387ms
+S1,4(angle0)/S1.mp4,4(angle1)/S1.mp4,-30.2,audio,,소리 -30ms 피크 2.34; 결제 소리 없음; 녹화 시각 +1000ms
+T01,4(angle0)/T01.mp4,4(angle1)/T01.mp4,-15.8,audio,,소리 -16ms 피크 1.39; 결제 소리 없음; 녹화 시각 +149ms
+T02,4(angle0)/T02.mp4,4(angle1)/T02.mp4,-35.2,audio,,소리 -35ms 피크 1.32; 결제 소리 없음; 녹화 시각 +235ms
+T03,4(angle0)/T03.mp4,4(angle1)/T03.mp4,25.9,audio,,소리 +26ms 피크 2.11; 결제 소리 없음; 녹화 시각 +1000ms
+T04,4(angle0)/T04.mp4,4(angle1)/T04.mp4,42.9,audio+chime,,소리 +43ms 피크 2.40; 결제 소리 +16ms; 녹화 시각 +1021ms
+T05,4(angle0)/T05.mp4,4(angle1)/T05.mp4,-14.9,audio+chime,,소리 -15ms 피크 2.19; 결제 소리 -32ms; 녹화 시각 +1128ms
+T06,4(angle0)/T06.mp4,4(angle1)/T06.mp4,142.0,audio-low,,소리 +142ms 피크 1.62; 결제 소리 없음; 녹화 시각 +18667ms — 확인 필요: 녹화 시각 시차 +18667ms 와 다름
+T08-1,4(angle0)/T08-1.mp4,4(angle1)/T08-1.mp4,28.2,audio+chime,,소리 +28ms 피크 2.38; 결제 소리 +32ms; 녹화 시각 +797ms
+T08-2,4(angle0)/T08-2.mp4,4(angle1)/T08-2.mp4,15.1,audio+chime,,소리 +15ms 피크 1.48; 결제 소리 +0ms; 녹화 시각 +837ms
+T09,4(angle0)/T09.mp4,4(angle1)/T09.mp4,-66.5,audio,,소리 -66ms 피크 1.75; 결제 소리 없음; 녹화 시각 +893ms
+T10,4(angle0)/T10.mp4,4(angle1)/T10.mp4,-11.1,audio,,소리 -11ms 피크 1.30; 결제 소리 없음; 녹화 시각 +1021ms

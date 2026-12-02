@@ -54,7 +54,7 @@ def test_shoot_profiles_point_to_their_own_folders():
     assert s4.zones.name == s4.labels.name == "store01_shoot4" and s3.sync_out != s4.sync_out
     assert len(s4.rough["angle0"]) == len(s4.rough["angle1"]) == len(s4.floor_cm) == 4
     with pytest.raises(ValueError):
-        shoots.get(5)
+        shoots.get(6)
 
 
 def test_sync_pair_names_for_shoot4():
