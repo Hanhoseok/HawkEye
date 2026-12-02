@@ -66,6 +66,26 @@ npm run export:orders
      ```
      설치 후 PowerShell 창을 새로 여세요.
    - macOS: `brew install cloudflared`
+
+### 한 번에 켜기 (권장)
+
+```bash
+npm run start:tunnel
+```
+
+- 서버와 터널이 함께 켜집니다. 10~20초 뒤 터미널에 `터널 준비 완료`와 공개 주소가 나옵니다.
+- 노트북의 계산대 화면(http://localhost:3000/)은 **새로고침 없이** QR이 그 주소로 바뀝니다. 주소를 복사해 붙여넣을 필요가 없습니다.
+- 터널 주소는 DB에 저장하지 않습니다. 터널을 끄면 QR은 원래 주소(저장된 설정 또는 같은 Wi-Fi 주소)로 돌아갑니다.
+- 터미널에서 Ctrl+C를 누르거나 창을 닫으면 서버와 터널이 함께 꺼집니다. 다시 켜면 주소가 새로 바뀌고, QR도 자동으로 따라갑니다.
+- cloudflared가 예기치 않게 꺼지면 최대 5번까지 자동으로 다시 켭니다.
+- `[cloudflared] DNS 조회 경고 (연결에는 영향 없음)` 줄은 무시해도 됩니다.
+- 연결이 안 되면 UDP를 막는 망일 수 있습니다. PowerShell에서 TCP 방식으로 켜 보세요: `$env:TUNNEL_PROTOCOL="http2"; npm run start:tunnel`
+- 작업 관리자로 강제 종료하면 `cloudflared.exe`가 남을 수 있습니다. 그때는 작업 관리자에서 `cloudflared.exe`도 끝내 주세요.
+
+### 직접 켜기
+
+아래는 서버와 터널을 따로 켜는 방법입니다.
+
 2. 터미널 1에서 서버 실행:
    ```bash
    npm start
@@ -89,6 +109,51 @@ npm run export:orders
 > - Windows 방화벽에서 Node.js 인바운드가 허용되어 있어야 합니다. 서버를 처음 실행할 때 뜨는 방화벽 창에서 "액세스 허용"을 눌러 주세요.
 >
 > 대안: 자체 서명 인증서를 `certs/key.pem`, `certs/cert.pem`에 두면 `https://<노트북 IP>:3443` 으로도 열립니다(휴대폰에서 인증서 경고를 수동으로 통과해야 함). 수업 시연에는 터널이 더 안정적입니다.
+
+## 2-1. 결제 기록을 팀 서버로 보내기 (TCP 4230)
+
+결제가 완료되면 노트북 서버가 **품목과 결제 시각**을 팀 서버(`da-perfect57`, `100.118.214.101`)로 보냅니다.
+
+- TCP 위의 HTTP로 보냅니다. 서버가 디스크에 저장한 뒤 `{"ok": true}`로 답해야만 **전송됨**으로 표시합니다.
+- 결제가 생기면 먼저 노트북 DB의 대기열에 넣습니다. 서버가 꺼져 있거나 응답이 없으면 5초, 10초, 20초 … 최대 5분 간격으로 계속 다시 보냅니다. 노트북을 껐다 켜도 못 보낸 결제는 남아 있다가 다시 보냅니다.
+- 같은 결제가 두 번 가도 서버는 한 번만 저장합니다. 기준은 `device_id`(노트북마다 다름)와 주문번호입니다.
+- 전송이 실패해도 결제 자체는 막지 않습니다.
+- 받는 주소가 Tailscale 대역이면, 노트북에서 Tailscale 경로일 때만 보냅니다. 그 대역은 통신사 내부망과 겹치기 때문입니다.
+
+### 서버(da-perfect57)에서
+
+`tools/payment_receiver.py` 한 파일만 복사합니다. 표준 라이브러리만 씁니다.
+
+```bash
+python3 payment_receiver.py --bind 100.118.214.101 --port 4230 --out ~/payment_relay
+```
+
+- 저장 위치: `~/payment_relay/<결제 날짜>/payments.jsonl` (한 줄에 결제 하나), 가장 최근 결제는 `latest_payment.json`
+- 접속 허용 정책(방화벽, Tailscale ACL)은 수신기에 들어 있지 않습니다. 서버 쪽에서 TCP 4230을 따로 열어 주세요.
+- 동작 확인: `curl http://100.118.214.101:4230/health` → `{"ok": true, ...}`
+
+### 노트북에서
+
+- 평소처럼 `npm start` 또는 `npm run start:tunnel`을 쓰면 됩니다. 기본 전송 대상이 `http://100.118.214.101:4230`입니다.
+- 다른 주소로 보내기: PowerShell에서 `$env:PAYMENT_SINK="http://호스트:포트"; npm start`
+- 전송 끄기: `$env:PAYMENT_SINK="off"; npm start`
+- 계산대 화면의 **최근 결제 내역**에서 결제마다 `전송됨` 또는 `대기 · n회 실패`를 볼 수 있고, 아래 줄에 보낼 결제 수와 마지막 오류가 나옵니다.
+- 이 기능을 넣기 전의 결제는 보내지 않습니다. 필요하면 `npm run export:orders`로 CSV를 만들어 쓰세요.
+
+보내는 데이터 예시:
+
+```json
+{"v": 1, "device_id": "pos-9b288455", "order_id": 12, "session_id": "CbpBd5Hd",
+ "paid_at": "2026-12-02T14:03:05.123+09:00", "paid_at_epoch_ms": 1796200985123,
+ "total": 4200, "count": 2, "method": "TEST",
+ "items": [{"barcode": "4710128023022", "name": "애플사이다", "price": 1800, "qty": 1},
+           {"barcode": "8801056018900", "name": "칸타타", "price": 2400, "qty": 1}],
+ "sent_at": "2026-12-02T05:03:05.140Z"}
+```
+
+결제 시각은 노트북 시계 기준(밀리초)입니다. 센서·영상과 맞추려면 노트북과 서버 시계를 NTP로 맞춰 두세요.
+
+수신기 테스트: `python -m unittest discover -s tools -p "test_*.py"`
 
 ## 3. 시연 순서 (실제 상품으로)
 
@@ -136,11 +201,15 @@ npm run export:orders
 ```
 server.js          Express 서버, 세션/장바구니(메모리), SSE, API
 db.js              SQLite(상품, 설정, 주문 기록), 바코드 정규화, 샘플 상품
+tunnel.js          cloudflared 실행·주소 읽기·자동 재시작 (npm run start:tunnel)
+payment-sink.js    결제 기록 서버 전송 (대기열, 저장 확인 응답, 재전송)
+tools/             payment_receiver.py (서버에서 돌리는 결제 수신기, TCP 4230) + 테스트
+scripts/           start-with-tunnel.js(서버+터널), export-orders.js(결제 기록 CSV)
 public/index.html  계산대(노트북)  + js/checkout.js
 public/admin.html  상품 등록        + js/admin.js
 public/scan.html   스캔(휴대폰)     + js/scan.js, js/dedupe.js, js/scan-queue.js
 public/samples.html 등록 상품 바코드 이미지(JsBarcode)
-test/              node:test 기반 API/중복방지 테스트
+test/              node:test 기반 API/중복방지/스캔 대기열/터널 테스트 (fixtures/ 에 가짜 cloudflared)
 data/shop.db       SQLite 파일 (자동 생성)
 ```
 

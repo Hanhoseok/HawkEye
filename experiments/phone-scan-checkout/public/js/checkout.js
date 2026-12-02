@@ -75,8 +75,16 @@
   async function loadPublicUrlSetting() {
     const s = await api('GET', '/api/settings/public-url');
     $('publicUrl').value = s.value;
-    const src = { setting: '저장된 설정', env: '환경변수 PUBLIC_URL', auto: '자동(LAN IP)' }[s.source];
-    $('publicUrlInfo').textContent = `현재 적용: ${s.effective} (${src})` + (s.lanIp ? ` · 이 PC의 LAN IP: ${s.lanIp}` : '');
+    const src = { tunnel: 'npm run start:tunnel 로 켠 터널', setting: '저장된 설정', env: '환경변수 PUBLIC_URL', auto: '자동(LAN IP)' }[s.source];
+    let info = `현재 적용: ${s.effective} (${src})` + (s.lanIp ? ` · 이 PC의 LAN IP: ${s.lanIp}` : '');
+    if (s.tunnel && s.tunnel.state === 'ready') info += ' · 터널이 켜져 있는 동안 저장된 설정보다 터널 주소를 우선합니다.';
+    $('publicUrlInfo').textContent = info;
+  }
+
+  // 터널이 켜지거나 주소가 바뀌면 서버가 알려 준다 → QR을 다시 그린다
+  function onPublicUrlChanged() {
+    loadQr().catch(() => {});
+    loadPublicUrlSetting().catch(() => {});
   }
 
   async function loadOrders() {
@@ -90,7 +98,24 @@
         <td>${o.items.map((it) => `${esc(it.name)} × ${it.qty}`).join(', ')}</td>
         <td class="num">${o.count}</td>
         <td class="num"><b>${won(o.total)}</b></td>
+        <td>${deliveryCell(o.delivery)}</td>
       </tr>`).join('');
+    loadSinkInfo().catch(() => {});
+  }
+
+  // 결제 기록 서버 전송 상태: 서버가 저장했다고 응답해야 "전송됨"
+  function deliveryCell(d) {
+    if (!d) return '<span class="muted">-</span>';
+    if (d.status === 'delivered') return `<span class="badge open" title="${esc(d.deliveredAt || '')}">전송됨</span>`;
+    const tip = d.error ? ` title="${esc(d.error)}"` : '';
+    return `<span class="badge closed"${tip}>대기${d.attempts ? ` · ${d.attempts}회 실패` : ''}</span>`;
+  }
+  async function loadSinkInfo() {
+    const s = await api('GET', '/api/payment-sink');
+    if (!s.enabled) { $('sinkInfo').textContent = '결제 기록 서버 전송: 꺼짐'; return; }
+    let t = `결제 기록 서버 전송: ${s.target} · 보낼 결제 ${s.pending}건`;
+    if (s.pending && s.lastError) t += ` · 마지막 오류: ${s.lastError}`;
+    $('sinkInfo').textContent = t;
   }
 
   function connectEvents() {
@@ -99,6 +124,8 @@
     es.addEventListener('cart', (e) => render(JSON.parse(e.data)));
     es.addEventListener('paid', (e) => { showReceipt(JSON.parse(e.data)); loadOrders().catch(() => {}); });
     es.addEventListener('closed', () => { es.close(); $('closedOverlay').classList.add('show'); });
+    es.addEventListener('publicurl', onPublicUrlChanged);
+    es.addEventListener('delivery', () => loadOrders().catch(() => {}));
     es.onerror = () => { /* 브라우저가 자동 재연결 */ };
   }
 

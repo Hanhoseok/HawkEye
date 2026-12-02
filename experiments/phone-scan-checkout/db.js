@@ -30,6 +30,18 @@ db.exec(`
     items_json TEXT NOT NULL,
     paid_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
   );
+  -- 결제 기록을 외부 서버(payment_receiver.py)로 보내는 대기열.
+  -- 서버가 저장했다고 응답해야 delivered 가 된다. 노트북을 껐다 켜도 남아 있어 다시 보낸다.
+  CREATE TABLE IF NOT EXISTS payment_deliveries (
+    order_id     INTEGER PRIMARY KEY REFERENCES orders(id),
+    payload      TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'pending',   -- pending | delivered
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    last_error   TEXT,
+    last_try_at  TEXT,
+    delivered_at TEXT,
+    next_try_ms  INTEGER NOT NULL DEFAULT 0
+  );
 `);
 
 // ---------- 바코드 유틸 ----------
@@ -60,7 +72,14 @@ const stmts = {
   getSetting: db.prepare('SELECT value FROM settings WHERE key = ?'),
   setSetting: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
   insertOrder: db.prepare('INSERT INTO orders (session_id, total, items_json) VALUES (?, ?, ?)'),
-  recentOrders: db.prepare('SELECT id, session_id, total, items_json, paid_at FROM orders ORDER BY id DESC LIMIT ?'),
+  recentOrders: db.prepare(`SELECT o.id, o.session_id, o.total, o.items_json, o.paid_at,
+      d.status AS d_status, d.attempts AS d_attempts, d.last_error AS d_error, d.delivered_at AS d_delivered_at
+    FROM orders o LEFT JOIN payment_deliveries d ON d.order_id = o.id ORDER BY o.id DESC LIMIT ?`),
+  addDelivery: db.prepare('INSERT OR IGNORE INTO payment_deliveries (order_id, payload) VALUES (?, ?)'),
+  dueDeliveries: db.prepare("SELECT * FROM payment_deliveries WHERE status = 'pending' AND next_try_ms <= ? ORDER BY order_id LIMIT ?"),
+  markDelivered: db.prepare("UPDATE payment_deliveries SET status = 'delivered', attempts = attempts + 1, last_error = NULL, last_try_at = ?, delivered_at = ? WHERE order_id = ?"),
+  markFailed: db.prepare('UPDATE payment_deliveries SET attempts = attempts + 1, last_error = ?, last_try_at = ?, next_try_ms = ? WHERE order_id = ?'),
+  pendingCount: db.prepare("SELECT COUNT(*) AS n FROM payment_deliveries WHERE status = 'pending'"),
 };
 
 function listProducts() { return stmts.all.all(); }
@@ -128,9 +147,28 @@ function recordOrder(sessionId, total, items) {
 function listOrders(limit = 20) {
   return stmts.recentOrders.all(limit).map((o) => {
     const items = JSON.parse(o.items_json);
-    return { id: o.id, sessionId: o.session_id, total: o.total, count: items.reduce((n, it) => n + it.qty, 0), items, paidAt: o.paid_at };
+    const delivery = o.d_status ? { status: o.d_status, attempts: o.d_attempts, error: o.d_error, deliveredAt: o.d_delivered_at } : null;
+    return { id: o.id, sessionId: o.session_id, total: o.total, count: items.reduce((n, it) => n + it.qty, 0), items, paidAt: o.paid_at, delivery };
   });
 }
+
+// ---------- 결제 전송 대기열 ----------
+// 이 노트북을 구분하는 ID. 서버는 device_id + order_id 로 중복을 막는다 (노트북마다 주문번호가 1부터 시작하므로).
+function getDeviceId() {
+  let id = getSetting('device_id');
+  if (!id) {
+    id = 'pos-' + require('crypto').randomBytes(4).toString('hex');
+    setSetting('device_id', id);
+  }
+  return id;
+}
+function addDelivery(orderId, payload) { stmts.addDelivery.run(orderId, JSON.stringify(payload)); }
+function dueDeliveries(nowMs, limit = 20) {
+  return stmts.dueDeliveries.all(nowMs, limit).map((d) => ({ ...d, payload: JSON.parse(d.payload) }));
+}
+function markDelivered(orderId, at) { stmts.markDelivered.run(at, at, orderId); }
+function markDeliveryFailed(orderId, error, at, nextTryMs) { stmts.markFailed.run(String(error).slice(0, 300), at, nextTryMs, orderId); }
+function pendingDeliveryCount() { return stmts.pendingCount.get().n; }
 
 // ---------- 샘플 상품 (최초 실행 시 1회) ----------
 const SAMPLE_PRODUCTS = [
@@ -155,4 +193,5 @@ module.exports = {
   normalizeBarcode, ean13CheckDigit,
   listProducts, getProduct, findProductByBarcode, createProduct, updateProduct, deleteProduct,
   getSetting, setSetting, recordOrder, listOrders, seedIfEmpty,
+  getDeviceId, addDelivery, dueDeliveries, markDelivered, markDeliveryFailed, pendingDeliveryCount,
 };

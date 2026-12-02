@@ -8,6 +8,17 @@ const https = require('https');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const store = require('./db');
+const { createPaymentSink } = require('./payment-sink');
+
+let paymentSink = null; // start() 에서 만든다 (테스트는 PAYMENT_SINK=off)
+
+// 2026-12-02T14:03:05.123+09:00 처럼 노트북 시간대를 붙인 ISO 시각
+function isoLocal(d) {
+  const pad = (n, w = 2) => String(Math.abs(n)).padStart(w, '0');
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}` +
+    `${off >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+}
 
 const PORT = Number(process.env.PORT || 3000);
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
@@ -103,7 +114,21 @@ function lanIp() {
   return candidates.length ? candidates[0].address : null;
 }
 
+// npm run start:tunnel 로 켠 터널의 상태. DB에 저장하지 않으므로 서버를 끄면 사라진다
+// (예전처럼 꺼진 터널 주소가 QR에 남지 않게).
+let tunnel = { state: 'off', url: null, message: '' };
+
+function broadcastAll(event, data) {
+  for (const s of sessions.values()) broadcast(s, event, data);
+}
+
+function setTunnelState(next) {
+  tunnel = { state: next.state, url: next.url || null, message: next.message || '' };
+  broadcastAll('publicurl', publicUrlInfo());
+}
+
 function resolvePublicBase() {
+  if (tunnel.state === 'ready' && tunnel.url) return { base: tunnel.url, source: 'tunnel', warnings: [] };
   const fromSetting = (store.getSetting('public_url') || '').trim();
   const fromEnv = (process.env.PUBLIC_URL || '').trim();
   let base = fromSetting || fromEnv;
@@ -119,7 +144,21 @@ function resolvePublicBase() {
   } else if (base.startsWith('http://')) {
     warnings.push('HTTP 주소입니다. 휴대폰 브라우저는 HTTPS가 아니면 카메라를 막으므로 바코드 직접 입력만 가능합니다. README의 HTTPS 설정을 참고하세요.');
   }
+  if (tunnel.state !== 'off') {
+    warnings.unshift(tunnel.state === 'unavailable' || tunnel.state === 'failed'
+      ? `터널을 쓸 수 없어 이 주소를 씁니다: ${tunnel.message}`
+      : '터널이 준비되면 QR 주소가 자동으로 바뀝니다.');
+  }
   return { base, source, warnings };
+}
+
+function publicUrlInfo() {
+  const pub = resolvePublicBase();
+  return {
+    value: store.getSetting('public_url') || '', env: process.env.PUBLIC_URL || '',
+    effective: pub.base, source: pub.source, warnings: pub.warnings, lanIp: lanIp(),
+    tunnel: { ...tunnel },
+  };
 }
 
 // ---------- API: 세션 ----------
@@ -222,8 +261,20 @@ app.post('/api/sessions/:id/checkout', (req, res) => {
   if (s.status !== 'open') return res.status(409).json({ error: 'not_open', message: '열려 있는 계산대가 아닙니다.' });
   if (s.items.size === 0) return res.status(400).json({ error: 'empty_cart', message: '장바구니가 비어 있습니다.' });
   const cart = cartSnapshot(s);
+  const paidAt = new Date();
   const orderId = store.recordOrder(s.id, cart.total, cart.items);
-  const receipt = { orderId, sessionId: s.id, items: cart.items, total: cart.total, count: cart.count, paidAt: new Date().toISOString(), method: 'TEST (모의 결제)' };
+  const receipt = { orderId, sessionId: s.id, items: cart.items, total: cart.total, count: cart.count, paidAt: paidAt.toISOString(), method: 'TEST (모의 결제)' };
+  // 외부 서버로 보낼 결제 기록 (품목 + 결제 시각). 실패해도 결제는 그대로 진행되고 나중에 다시 보낸다.
+  if (paymentSink && paymentSink.enabled) {
+    try {
+      paymentSink.enqueue({
+        v: 1, device_id: store.getDeviceId(), order_id: orderId, session_id: s.id,
+        paid_at: isoLocal(paidAt), paid_at_epoch_ms: paidAt.getTime(),
+        total: cart.total, count: cart.count, method: 'TEST',
+        items: cart.items.map((it) => ({ barcode: it.barcode, name: it.name, price: it.price, qty: it.qty })),
+      });
+    } catch (e) { console.error('[결제 전송] 대기열에 넣지 못함:', e.message); }
+  }
   s.items.clear();
   s.orderCount = (s.orderCount || 0) + 1;
   s.lastEvent = { type: 'paid', orderId, total: receipt.total, count: receipt.count, at: receipt.paidAt };
@@ -248,6 +299,9 @@ app.get('/api/orders', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
   res.json(store.listOrders(limit));
 });
+app.get('/api/payment-sink', (_req, res) => {
+  res.json(paymentSink ? { ...paymentSink.status(), deviceId: store.getDeviceId() } : { enabled: false });
+});
 
 // ---------- API: 상품 ----------
 app.get('/api/products', (_req, res) => res.json(store.listProducts()));
@@ -270,22 +324,31 @@ app.delete('/api/products/:id', (req, res) => {
 });
 
 // ---------- API: 설정 ----------
-app.get('/api/settings/public-url', (_req, res) => {
-  const pub = resolvePublicBase();
-  res.json({ value: store.getSetting('public_url') || '', env: process.env.PUBLIC_URL || '', effective: pub.base, source: pub.source, warnings: pub.warnings, lanIp: lanIp() });
-});
+app.get('/api/settings/public-url', (_req, res) => res.json(publicUrlInfo()));
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.put('/api/settings/public-url', (req, res) => {
   const v = String((req.body && req.body.value) || '').trim().replace(/\/+$/, '');
   if (v && !/^https?:\/\/[^\s/]+/.test(v)) return res.status(400).json({ error: 'http:// 또는 https:// 로 시작하는 주소를 입력하세요.' });
   store.setSetting('public_url', v);
-  const pub = resolvePublicBase();
-  res.json({ value: v, effective: pub.base, source: pub.source, warnings: pub.warnings });
+  const info = publicUrlInfo();
+  broadcastAll('publicurl', info);
+  res.json(info);
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---------- 시작 ----------
-function start({ port = PORT, host = '0.0.0.0', log = true } = {}) {
+function start({ port = PORT, host = '0.0.0.0', log = true, withTunnel = false, paymentSinkTarget } = {}) {
+  if (withTunnel) tunnel = { state: 'starting', url: null, message: '터널을 여는 중' };
+  if (!paymentSink) {
+    paymentSink = createPaymentSink({
+      store,
+      ...(paymentSinkTarget !== undefined ? { target: paymentSinkTarget } : {}),
+      log: log ? (m) => console.log(m) : () => {},
+      onChange: (st) => broadcastAll('delivery', st),
+    });
+    paymentSink.start();
+  }
   if (store.seedIfEmpty() && log) console.log('샘플 상품 6개를 등록했습니다. (최초 실행)');
   const server = http.createServer(app);
   return new Promise((resolve) => {
@@ -322,4 +385,4 @@ if (require.main === module) {
   start().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { app, start, _internal: { sessions, startNewCart, resolvePublicBase } };
+module.exports = { app, start, setTunnelState, _internal: { sessions, startNewCart, resolvePublicBase } };

@@ -6,6 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning server.js",
+    "start:tunnel": "node --no-warnings=ExperimentalWarning scripts/start-with-tunnel.js",
     "test": "node --no-warnings=ExperimentalWarning --test \"test/**/*.test.js\"",
     "export:orders": "node --no-warnings=ExperimentalWarning scripts/export-orders.js"
   },
