@@ -18,7 +18,9 @@ import com.hawkeye.admin.domain.CaptureProfile
 import com.hawkeye.admin.domain.CaptureRules
 import com.hawkeye.admin.domain.CaptureState
 import com.hawkeye.admin.domain.PublishTarget
+import com.hawkeye.admin.domain.dropReason
 import com.hawkeye.admin.domain.scrubReason
+import com.hawkeye.admin.domain.usableTargets
 import io.github.thibaultbee.streampack.core.elements.sources.video.camera.CameraException
 import io.github.thibaultbee.streampack.core.streamers.single.VideoConfig
 import io.github.thibaultbee.streampack.core.streamers.single.VideoOnlySingleStreamer
@@ -70,13 +72,26 @@ class CaptureController(
     /** 미리보기가 붙을 스트리머. 카메라를 열지 않았으면 null. */
     val streamer: StateFlow<VideoOnlySingleStreamer?> = _streamer.asStateFlow()
 
+    private val _cameraProblem = MutableStateFlow<String?>(null)
+
+    /** 미리보기용 카메라를 열지 못한 까닭 (권한 없음·1080p 미지원 등). 열렸으면 null. 송출 실패([state])와는 따로 둔다. */
+    val cameraProblem: StateFlow<String?> = _cameraProblem.asStateFlow()
+
     private val _target = MutableStateFlow<PublishTarget?>(null)
 
     /** 지금 송출 중이거나 마지막으로 송출한 곳 (화면·알림에는 cameraId 만 쓴다). */
     val target: StateFlow<PublishTarget?> = _target.asStateFlow()
 
-    private var rotation = 0
+    /** 송출을 시작한 화면 방향 (Surface.ROTATION_90 또는 270). 송출 중에는 화면도 이 방향으로 둔다. */
+    var rotation = 0
+        private set
     private var runJob: Job? = null
+
+    /** 촬영 탭이 보이는가. 보이지 않을 때 송출이 끝나면 카메라를 놓는다. */
+    private var previewWanted = false
+
+    /** 미리보기 뷰를 스트리머에서 떼는 일. 화면이 뷰를 만들 때 맡긴다 ([setPreviewDetacher]). */
+    private var previewDetacher: (suspend () -> Unit)? = null
     private val lastStopAt = mutableMapOf<String, Long>()
 
     /** 이 폰이 그 카메라 송출을 멈춘 지 얼마나 됐나 (멈춘 적 없으면 null). */
@@ -85,27 +100,47 @@ class CaptureController(
     fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
+    /** 서버가 알려 주는 송출 주소 (계정 포함 — 화면은 메모리에만 둔다). 실패하면 ApiException 등을 던진다. */
+    suspend fun loadTargets(): List<PublishTarget> = usableTargets(api().publishTargets())
+
     /** 촬영 탭이 보일 때 부른다: 카메라를 열고 고정 설정을 적용한다. 미리보기는 화면이 [streamer] 에 붙인다. */
     fun openCamera() {
+        previewWanted = true
         scope.launch {
-            val problem = mutex.withLock { ensureStreamer() }
-            if (problem != null && !_state.value.capturing) _state.value = CaptureState.Failed(problem)
+            mutex.withLock { if (previewWanted) _cameraProblem.value = ensureStreamer() }
         }
     }
 
-    /** 촬영 탭을 떠날 때 부른다: 송출 중이 아니면 카메라를 놓는다. detachPreview = 화면이 미리보기를 떼는 일 (먼저 한다). */
-    fun closeCameraIfIdle(detachPreview: suspend () -> Unit = {}) {
+    /**
+     * 촬영 탭이 가려질 때(다른 탭·앱이 뒤로) 부른다: 송출 중이 아니면 카메라를 놓는다.
+     * 송출 중이면 그대로 둔다 — 미리보기는 뷰가 창에서 가려지며 스스로 멈추고, 카메라는 송출이 계속 쓴다.
+     */
+    fun closeCameraIfIdle() {
+        previewWanted = false
         scope.launch {
-            runCatching { detachPreview() }
             mutex.withLock {
-                if (_state.value.capturing) return@withLock
+                if (_state.value.capturing || previewWanted) return@withLock
                 releaseStreamer()
-                if (_state.value is CaptureState.Failed) _state.value = CaptureState.Idle
             }
         }
     }
 
-    /** 실패 안내를 닫는다 ('다시 시도' 전에). */
+    /**
+     * 미리보기 뷰를 스트리머에서 떼는 일을 맡긴다 (뷰가 사라지면 [clearPreviewDetacher]). 카메라를 놓기 직전에만 부른다.
+     *
+     * 송출을 이어 가는 동안에는 뷰를 떼지 않는다: PreviewView.setVideoSourceProvider(null) 은 그 카메라에 '해제 예약'을 걸어,
+     * 다음에 미리보기를 붙이는 순간 송출 중인 카메라가 닫힌다 (StreamPack 3.2.1 AbstractPreviewableSource.requestRelease).
+     * 반대로 놓은 스트리머를 뷰가 붙든 채 남으면, 앱이 다시 보일 때 뷰가 그 카메라를 다시 열려 든다.
+     */
+    fun setPreviewDetacher(detach: suspend () -> Unit) {
+        previewDetacher = detach
+    }
+
+    fun clearPreviewDetacher(detach: suspend () -> Unit) {
+        if (previewDetacher === detach) previewDetacher = null
+    }
+
+    /** 송출 실패 안내를 닫는다. */
     fun clearFailure() {
         if (_state.value is CaptureState.Failed) _state.value = CaptureState.Idle
     }
@@ -189,7 +224,7 @@ class CaptureController(
                     break
                 }
                 attempt++
-                val reason = scrubReason(cause?.message ?: "서버와 연결이 끊겼어요")
+                val reason = dropReason(cause?.message)
                 val waitSec = (backoff.nextDelayMs(liveForMs) / 1000).toInt().coerceAtLeast(1)
                 for (left in waitSec downTo 1) {
                     _state.value = CaptureState.Reconnecting(attempt, left, reason)
@@ -204,7 +239,10 @@ class CaptureController(
             }
         } finally {
             withContext(NonCancellable) {
-                mutex.withLock { _streamer.value?.let { closeStream(it) } }
+                mutex.withLock {
+                    _streamer.value?.let { closeStream(it) }
+                    if (!previewWanted) releaseStreamer()      // 촬영 탭이 보이지 않으면 카메라도 놓는다
+                }
                 lastStopAt[target.cameraId] = clock()
                 runJob = null
                 _state.value = failure?.let { CaptureState.Failed(it) } ?: CaptureState.Idle
@@ -254,6 +292,7 @@ class CaptureController(
 
     private suspend fun releaseStreamer() {
         val s = _streamer.value ?: return
+        runCatching { previewDetacher?.invoke() }      // 놓은 스트리머를 뷰가 붙든 채 남지 않게, 먼저 뗀다
         _streamer.value = null
         runCatching { s.release() }
     }

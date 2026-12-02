@@ -98,6 +98,26 @@ class CaptureTest {
         assertEquals("Connection refused", scrubReason("Connection refused"))
     }
 
+    @Test fun dropReasonIsKoreanForKnownSrtMessages() {
+        assertEquals("서버와 연결이 끊겼어요", dropReason(null))
+        assertEquals("서버와 연결이 끊겼어요", dropReason("Connection was broken"))
+        assertEquals("서버에 연결하지 못했어요", dropReason("Connection setup failure: connection timed out"))
+        assertEquals("서버가 연결을 거절했어요", dropReason("Connection setup failure: connection rejected"))
+    }
+
+    @Test fun dropReasonKeepsUnknownMessagesWithoutAccount() {
+        val s = dropReason("write failed for srt://host:8890?streamid=publish:cam1:pubuser:PubSecret123")
+        assertFalse(s, s.contains("PubSecret123") || s.contains("pubuser"))
+        assertTrue(s, s.contains("write failed"))
+    }
+
+    @Test fun keepsFailingOnlyAfterRepeatedFailuresInARow() {
+        assertFalse(CaptureText.keepsFailing(CaptureState.Reconnecting(attempt = 2, waitSec = 3, reason = "x")))
+        assertTrue(CaptureText.keepsFailing(CaptureState.Reconnecting(attempt = 3, waitSec = 0, reason = "x")))
+        assertFalse(CaptureText.keepsFailing(CaptureState.Live(sinceMs = 0)))
+        assertFalse(CaptureText.keepsFailing(CaptureState.Starting))
+    }
+
     @Test fun loadErrorsSayWhatToFix() {
         assertEquals("서버가 촬영 송출을 지원하지 않아요. 서버를 최신으로 올려 주세요.", publishLoadError(404, null))
         assertEquals("서버에 API 키가 있어야 송출 주소를 받을 수 있어요.", publishLoadError(503, "publish_unavailable"))

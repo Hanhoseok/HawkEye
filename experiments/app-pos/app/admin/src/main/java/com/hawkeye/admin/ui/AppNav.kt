@@ -24,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -64,14 +66,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 private const val TAB_ALERTS = 0
 private const val TAB_LIVE = 1
 private const val TAB_RECORDINGS = 2
-private const val TAB_SETTINGS = 3
+private const val TAB_CAPTURE = 3
+private const val TAB_SETTINGS = 4
 
 /**
- * 화면 이동. 서버 설정이 없으면 시작 안내, 있으면 아래 탭 4개(경보·라이브·지난 영상·설정).
+ * 화면 이동. 서버 설정이 없으면 시작 안내, 있으면 아래 탭 5개(경보·라이브·지난 영상·촬영·설정).
  * 사건 상세와 '경보 1분 전부터 지난 영상'은 탭 위로 쌓인다.
+ * openCase·openLive·openCapture = 알림을 눌러 들어온 요청 (MainActivity).
  */
 @Composable
-fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>) {
+fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>, openCapture: MutableStateFlow<Boolean>) {
     val configured by AppGraph.settings.configured.collectAsState()
     if (!configured) {
         WelcomeFlow()
@@ -84,6 +88,7 @@ fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>
     var liveRequest by rememberSaveable { mutableIntStateOf(0) }   // 같은 카메라를 다시 요청해도 바꾸게
     val pendingCase by openCase.collectAsState()
     val pendingLive by openLive.collectAsState()
+    val pendingCapture by openCapture.collectAsState()
 
     fun goLive(camera: String) {
         liveCamera = camera
@@ -102,6 +107,13 @@ fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>
         pendingLive?.let {
             goLive(it)
             openLive.value = null
+        }
+    }
+    LaunchedEffect(pendingCapture) {      // 송출 알림을 누름: 촬영 탭으로
+        if (pendingCapture) {
+            tab = TAB_CAPTURE
+            nav.popBackStack("main", inclusive = false)
+            openCapture.value = false
         }
     }
 
@@ -182,6 +194,7 @@ private fun MainTabs(tab: Int, onTab: (Int) -> Unit, liveCamera: String, liveReq
                 TAB_ALERTS -> CaseListScreen(onOpen = onOpenCase, onLive = { onLive("") })
                 TAB_LIVE -> LiveScreen(cameraId = liveCamera, request = liveRequest, onOpenCase = onOpenCase)
                 TAB_RECORDINGS -> PastVideosTab(onOpenCase = onOpenCase, onOpenFolder = onOpenFolder)
+                TAB_CAPTURE -> CaptureScreen()
                 else -> SettingsScreen(onBack = null)
             }
         }
@@ -194,6 +207,7 @@ private val TABS = listOf(
     TabItem("경보", Icons.Outlined.Notifications, Icons.Rounded.Notifications),
     TabItem("라이브", Icons.Outlined.Videocam, Icons.Rounded.Videocam),
     TabItem("지난 영상", Icons.Outlined.History, Icons.Rounded.History),
+    TabItem("촬영", Icons.Outlined.PhotoCamera, Icons.Rounded.PhotoCamera),
     TabItem("설정", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 

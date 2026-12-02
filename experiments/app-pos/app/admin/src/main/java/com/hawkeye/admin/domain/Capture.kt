@@ -77,6 +77,17 @@ fun scrubReason(text: String?): String {
     return if (cleaned.length > 120) cleaned.take(120) + "…" else cleaned
 }
 
+/** 송출이 끊긴 까닭. 자주 보는 SRT 문구는 한국어로, 나머지는 계정을 지운 원문으로. */
+fun dropReason(message: String?): String {
+    val m = message.orEmpty()
+    return when {
+        m.isBlank() || m.contains("Connection was broken", ignoreCase = true) -> "서버와 연결이 끊겼어요"
+        m.contains("rejected", ignoreCase = true) -> "서버가 연결을 거절했어요"
+        m.contains("Connection setup failure", ignoreCase = true) || m.contains("timed out", ignoreCase = true) -> "서버에 연결하지 못했어요"
+        else -> scrubReason(m)
+    }
+}
+
 /** 송출 주소를 받지 못했을 때의 안내. code = HTTP 상태 (연결 자체가 안 됐으면 null), reason = 서버 detail 앞의 코드. */
 fun publishLoadError(code: Int?, reason: String?): String = when {
     code == null -> "서버에 연결하지 못했어요."
@@ -145,6 +156,15 @@ object CaptureText {
             if (state.waitSec > 0) "끊겼어요 · ${state.waitSec}초 뒤 다시 연결해요" else "다시 연결하는 중"
         is CaptureState.Failed -> state.reason
     }
+
+    /**
+     * 잇달아 이만큼 붙지 못했다 = 기다려서 될 일이 아닐 수 있다.
+     * 계정이 틀렸거나 다른 폰이 그 카메라로 송출 중이면 서버가 붙자마자 끊는데, 폰에서는 일반 끊김과 구분되지 않는다.
+     */
+    const val KEEPS_FAILING_AFTER = 3
+    const val KEEPS_FAILING_HINT = "계속 연결되지 않아요. 와이파이와 서버의 송출 계정, 다른 폰이 이 카메라로 송출 중인지 확인해 주세요."
+
+    fun keepsFailing(state: CaptureState): Boolean = state is CaptureState.Reconnecting && state.attempt >= KEEPS_FAILING_AFTER
 
     /** 송출 알림 제목. 주소·계정은 넣지 않는다. */
     fun notificationTitle(cameraId: String): String = "${CameraNames.label(cameraId)} 송출 중"
