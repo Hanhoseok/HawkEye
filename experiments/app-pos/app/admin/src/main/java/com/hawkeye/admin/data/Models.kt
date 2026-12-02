@@ -152,6 +152,17 @@ sealed interface ServerMessage {
 
 data class ServerSettings(val baseUrl: String, val apiKey: String?)
 
+// --- 촬영 탭 송출 주소 (서버 docs/design.md §12) ---
+
+/** 서버가 준 송출 주소. url 에 송출 계정이 들어 있어 화면·알림·로그에 찍지 않고 폰에 저장하지 않는다. */
+@Serializable
+data class PublishTargetDto(@SerialName("camera_id") val cameraId: String, val url: String = "") {
+    override fun toString(): String = "PublishTargetDto($cameraId)"
+}
+
+@Serializable
+data class PublishTargets(val targets: List<PublishTargetDto> = emptyList())
+
 /** reason = 서버 detail 앞의 코드 (예: duplicate_name, not_empty). 앱이 한국어 문구를 고른다. */
 class ApiException(val code: Int, message: String, val reason: String? = null) : Exception(message)
 

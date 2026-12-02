@@ -25,6 +25,13 @@ object NotificationPolicy {
             NotificationAction.None
         }
 
+    /**
+     * 이 폰이 카메라로 송출하는 동안은 경보 알림(소리·진동)을 띄우지 않는다 — 거치한 촬영 폰이 흔들리면 안 된다.
+     * 목록은 계속 갱신되고, 다른 폰에서 처리한 경보의 알림 지우기는 그대로 한다.
+     */
+    fun quietWhileCapturing(action: NotificationAction, capturing: Boolean): NotificationAction =
+        if (capturing && action is NotificationAction.Show) NotificationAction.None else action
+
     fun titleFor(level: String): String = when (level) {
         "HIGH_RISK" -> "위험: 결제 없이 퇴장"
         "REVIEW" -> "확인 필요: 일부만 결제"

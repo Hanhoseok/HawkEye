@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
@@ -353,14 +354,15 @@ fun Segmented(
     modifier: Modifier = Modifier,
     trailing: List<String?> = emptyList(),
     dots: List<Color?> = emptyList(),
+    enabled: Boolean = true,
 ) {
     val c = Hawk.colors
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.fill2).padding(3.dp)) {
+    Row(modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).clip(RoundedCornerShape(12.dp)).background(c.fill2).padding(3.dp)) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Row(
                 Modifier.weight(1f).heightIn(min = 38.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) c.surf else Color.Transparent).clickable { onSelect(i) }.padding(vertical = 8.dp),
+                    .background(if (on) c.surf else Color.Transparent).clickable(enabled = enabled) { onSelect(i) }.padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

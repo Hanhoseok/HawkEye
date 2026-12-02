@@ -30,6 +30,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_NOTIF_ASKED, false)
         set(v) { prefs.edit().putBoolean(KEY_NOTIF_ASKED, v).apply() }
 
+    /** 촬영 탭에서 마지막으로 맞춘 확대 배율 (1 = 기본 화각). 거치해 둔 폰의 화각이 카메라를 다시 열 때마다 달라지지 않게 기억한다. */
+    var captureZoom: Float
+        get() = prefs.getFloat(KEY_ZOOM, 1f)
+        set(v) { prefs.edit().putFloat(KEY_ZOOM, v).apply() }
+
     fun save(baseUrl: String, apiKey: String) {
         prefs.edit().putString(KEY_URL, baseUrl.trim().trimEnd('/')).putString(KEY_API, apiKey.trim()).apply()
         _settings.value = load()
@@ -48,5 +53,6 @@ class SettingsStore(context: Context) {
         private const val KEY_API = "api_key"
         private const val KEY_AI = "ai_overlay"
         private const val KEY_NOTIF_ASKED = "notification_asked"
+        private const val KEY_ZOOM = "capture_zoom"
     }
 }

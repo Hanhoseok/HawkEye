@@ -6,6 +6,12 @@
     <!-- 앱이 뒤에 있어도 경보 서버 연결(WebSocket)을 유지한다 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 촬영 탭: 폰 카메라 영상을 서버로 보낸다 (소리는 보내지 않아 마이크 권한이 없다) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 카메라가 없는 기기(에뮬레이터 등)에도 설치돼야 한다 — 경보·영상 보기는 카메라 없이 쓴다 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:label="@string/app_name"
@@ -29,5 +35,11 @@
             android:name=".alerts.AlertService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- 앱이 뒤로 가거나 화면이 꺼져도 송출을 잇는다 -->
+        <service
+            android:name=".capture.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
     </application>
 </manifest>

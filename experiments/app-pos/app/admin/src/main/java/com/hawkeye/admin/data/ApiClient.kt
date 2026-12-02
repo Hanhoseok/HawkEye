@@ -52,6 +52,12 @@ class ApiClient(
 
     suspend fun config(): AppConfig = Protocol.parseConfig(get(url("/api/config")))
 
+    /**
+     * 촬영 탭이 영상을 보낼 주소 (송출 계정 포함 — 메모리에만 둔다).
+     * 옛 서버는 404, API 키가 없는 서버는 503 publish_unavailable ([ApiException]).
+     */
+    suspend fun publishTargets(): List<PublishTargetDto> = Protocol.parsePublish(get(url("/api/publish")))
+
     // --- 녹화 (서버 docs/design.md §10) ---
 
     suspend fun caseClips(caseId: Int): CaseClips = Protocol.parseCaseClips(get(url("/api/cases/$caseId/clips")))

@@ -4,6 +4,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NotificationPolicyTest {
+    @Test fun alertsStayQuietOnThePhoneThatIsStreaming() {
+        val show = NotificationAction.Show(7, "위험: 결제 없이 퇴장", "…", "cam1")
+        assertEquals(NotificationAction.None, NotificationPolicy.quietWhileCapturing(show, capturing = true))
+        assertEquals(show, NotificationPolicy.quietWhileCapturing(show, capturing = false))
+        // 지우는 것은 송출 중에도 한다 (다른 폰에서 처리한 경보)
+        assertEquals(NotificationAction.Cancel(7), NotificationPolicy.quietWhileCapturing(NotificationAction.Cancel(7), capturing = true))
+        assertEquals(NotificationAction.None, NotificationPolicy.quietWhileCapturing(NotificationAction.None, capturing = true))
+    }
+
     @Test fun notifyShowsAlertWithLevelTitleAndCounts() {
         val a = NotificationPolicy.actionFor(notify = true, case = case(7, level = "WARNING"))
         assertEquals(

@@ -44,6 +44,8 @@ object Protocol {
 
     fun parseHealth(text: String): Health = json.decodeFromString(Health.serializer(), text)
 
+    fun parsePublish(text: String): List<PublishTargetDto> = json.decodeFromString(PublishTargets.serializer(), text).targets
+
     fun parseCaseClips(text: String): CaseClips = json.decodeFromString(CaseClips.serializer(), text)
 
     fun parseRecordings(text: String): RecordingList = json.decodeFromString(RecordingList.serializer(), text)

@@ -44,6 +44,7 @@ python -m hawkeye_server --host 0.0.0.0 --port 8000
 | `HAWKEYE_SNAPSHOTS` | 장면 사진 폴더 | `data/snapshots` |
 | `HAWKEYE_API_KEY` | 설정하면 `X-API-Key` 헤더 필요 | 없음 |
 | `HAWKEYE_STREAMS` | 앱에 내려줄 RTSP 주소 `cam1=rtsp://...,cam2=...` | 없음 |
+| `HAWKEYE_PUBLISH_STREAMS` | 앱 촬영 탭이 영상을 보낼 SRT 주소 `cam1=srt://...,cam2=...`. 송출 계정이 들어 있어 `HAWKEYE_API_KEY` 가 있을 때만 내려준다 | 없음 |
 
 `server/data/`(DB·장면 사진)는 사람이 찍힌 사진이 있어 커밋되지 않는다.
 
@@ -102,7 +103,13 @@ adb install -r admin/build/outputs/apk/debug/admin-debug.apk
 ```
 
 - 앱 설정 화면에서 경보 서버 주소를 넣는다. 에뮬레이터는 `http://10.0.2.2:8000`, 실제 폰은 노트북 IP (같은 와이파이).
+- 아래 탭은 경보 · 라이브 · 지난 영상 · 촬영 · 설정.
 - 라이브 화면 주소는 서버의 `HAWKEYE_STREAMS` 에서 받는다.
+- **촬영 탭**: 폰 뒤쪽 카메라 영상을 서버로 보낸다 (Larix 대신). 카메라(cam1 전체 · cam2 선반)만 고르고 폰을 가로로 눕혀 '송출 시작'.
+  주소는 서버의 `HAWKEYE_PUBLISH_STREAMS` 에서 받고, 화질은 1920x1080 · 30fps · H.264 · 5Mbps 로 고정이다.
+  미리보기를 두 손가락으로 벌리면 확대, 누르면 그 자리에 초점 · 밝기를 맞춘다 (보내는 영상도 같이 바뀐다. 배율은 폰이 기억한다).
+  다른 탭 · 앱을 뒤로 · 화면을 꺼도 송출은 이어진다. 카메라 하나에 폰 하나 (`relay/README.md` 의 '촬영 폰', `docs/design.md` §12).
+  에뮬레이터 뒤쪽 카메라는 1280x720 까지라 미리보기 없이 "1080p 30fps 송출을 지원하지 않아요" 가 뜬다 — 송출은 실제 폰에서 확인한다.
 - 렌탈 서버에 붙일 때: 폰에 Tailscale 을 켜고 서버 주소 `http://<서버 Tailscale IP>:8000`, API 키는 서버 `deploy/.env` 의 `HAWKEYE_API_KEY`.
 - 화면 (서버가 녹화를 지원할 때 — `docs/design.md` §10):
   - 경보 목록 위: 카메라 송출 중 표시(2시간 넘으면 주황 — 켜 둔 채 잊음), 서버 디스크 부족 경고
@@ -110,7 +117,7 @@ adb install -r admin/build/outputs/apk/debug/admin-debug.apk
   - 사건 상세 '관련 영상': 경보 전 20초 ~ 후 10초 카메라별 클립 (녹화 중이면 기다렸다 재생), '경보 1분 전부터 지난 영상 보기'
   - 지난 영상: 날짜 · 시각을 골라 1분씩 재생, 앞뒤 1분 이동, 보고 있는 장면의 실제 시각 표시
   - 지난 영상 > 보관함: 미리 찍은 촬영 영상을 회차 폴더 → 장면으로 보고, 전체 · 선반 카메라를 같은 순간으로 바꿔 봄. 길게 눌러 여러 장면을 다른 폴더로 옮기거나 지우고, 폴더를 만들고 이름을 바꾼다. 'AI 탐지 화면' 을 켜면 저장된 추적 기록으로 그린 사람 상자 · 번호 영상으로 바꿔 봄. 아래 'AI 판정' 시간표(언제 · 어떤 판정 · 누구)를 누르면 그 순간 3초 전부터 (`docs/design.md` §11)
-- 개발 PC 확인 환경: JDK 21, Android SDK 34, AGP 8.5.2, Kotlin 2.0.20
+- 개발 PC 확인 환경: JDK 21, Android SDK 37(compileSdk), AGP 9.2.1, Kotlin 2.4.10, Gradle 9.5.1 (Gradle 은 JDK 25 로 돌지 않는다 — `JAVA_HOME` 을 JDK 21 로)
 
 ## PC 웹 대시보드
 

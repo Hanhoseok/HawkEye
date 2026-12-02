@@ -12,6 +12,7 @@ import com.hawkeye.admin.AppGraph
 import com.hawkeye.admin.data.Protocol
 import com.hawkeye.admin.data.ServerMessage
 import com.hawkeye.admin.domain.Backoff
+import com.hawkeye.admin.domain.NotificationAction
 import com.hawkeye.admin.domain.NotificationPolicy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -75,7 +76,7 @@ class AlertService : LifecycleService() {
                         lifecycleScope.launch {
                             val missed = runCatching { repo.refresh() }.getOrDefault(emptyList())
                             if (announce) {
-                                missed.forEach { Notifications.handle(this@AlertService, NotificationPolicy.forMissed(it)) }
+                                missed.forEach { announce(NotificationPolicy.forMissed(it)) }
                             }
                         }
                     }
@@ -84,7 +85,7 @@ class AlertService : LifecycleService() {
                         val m = runCatching { Protocol.parseMessage(text) }.getOrNull()
                         if (m is ServerMessage.CaseUpdated) {
                             repo.apply(m.case)
-                            Notifications.handle(this@AlertService, NotificationPolicy.actionFor(m.notify, m.case))
+                            announce(NotificationPolicy.actionFor(m.notify, m.case))
                         }
                     }
 
@@ -102,6 +103,11 @@ class AlertService : LifecycleService() {
             updateServiceText("경보 서버와 끊김 · 다시 연결 중")
             delay(backoff.next())
         }
+    }
+
+    /** 경보 알림을 띄우거나 지운다. 이 폰이 카메라로 송출하는 동안은 띄우지 않는다 (거치한 폰이 울리지 않게. 목록은 계속 갱신된다). */
+    private fun announce(action: NotificationAction) {
+        Notifications.handle(this, NotificationPolicy.quietWhileCapturing(action, AppGraph.capture.state.value.capturing))
     }
 
     private fun updateServiceText(text: String) {

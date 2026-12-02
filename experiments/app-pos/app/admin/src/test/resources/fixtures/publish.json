@@ -1,0 +1,1 @@
+{"targets":[{"camera_id":"cam1","url":"srt://100.64.0.1:8890?streamid=publish:cam1:pubuser:PubSecret123"},{"camera_id":"cam2","url":"srt://100.64.0.1:8890?streamid=publish:cam2:pubuser:PubSecret123"}]}

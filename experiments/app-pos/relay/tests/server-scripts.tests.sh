@@ -56,6 +56,17 @@ contains "  SRT 주소는 Tailscale IP" "srt://100.64.0.1:8890"
 not_contains "  송출 비밀번호를 출력하지 않음" "PubSecret123"
 not_contains "  보기 비밀번호를 출력하지 않음" "ReadSecret456"
 
+echo "== relay/mediamtx.server.yml (같은 카메라 겹침)"
+# 경로 블록(다음 경로 전까지)에 그 줄이 있는가
+path_has() { awk -v p="  $1:" -v want="$2" '$0==p{on=1;next} on&&/^  [^ #]/{on=0} on&&index($0,want){found=1} END{exit !found}' "$relay/mediamtx.server.yml"; }
+for cam in cam1 cam2; do
+  path_has "$cam" "overridePublisher: no" && ok "$cam 은 먼저 송출한 쪽을 지킴" || bad "$cam 은 먼저 송출한 쪽을 지킴" "overridePublisher: no 가 없음"
+  path_has "$cam" "record: true" && ok "$cam 녹화" || bad "$cam 녹화" "record: true 가 없음"
+done
+for cam in cam1_ai cam2_ai; do
+  path_has "$cam" "overridePublisher" && bad "$cam 은 밀어내기 허용 (파이프라인 재시작)" "overridePublisher 가 있음" || ok "$cam 은 밀어내기 허용 (파이프라인 재시작)"
+done
+
 echo "== deploy/run-alert.sh --check"
 good; sed -i 's/^HAWKEYE_API_KEY=.*/HAWKEYE_API_KEY=/' "$tmp/.env"
 expect_exit "API 키가 비면 거부" 2 "$deploy/run-alert.sh" --check
@@ -68,6 +79,25 @@ contains "  라이브 주소는 계정을 가림" "rtsp://<보기 계정>@100.64
 contains "  AI 화면 주소" "cam1_ai"
 not_contains "  보기 비밀번호를 출력하지 않음" "ReadSecret456"
 not_contains "  API 키를 출력하지 않음" "KeySecret789"
+contains "  촬영 송출 주소 (계정을 가림)" "cam1=srt://100.64.0.1:8890?streamid=<송출 계정 가림>"
+contains "  촬영 송출 주소 cam2" "cam2=srt://100.64.0.1:8890"
+not_contains "  송출 비밀번호를 출력하지 않음" "PubSecret123"
+not_contains "  송출 계정 이름을 출력하지 않음" "pubuser"
+# 경보 서버에 실제로 넘기는 값 (가짜 python 이 받아 적는다)
+printf '#!/bin/sh\nprintf "%%s" "$HAWKEYE_PUBLISH_STREAMS" > "%s/publish.txt"\n' "$tmp" > "$tmp/python"
+expect_exit "실행하면 송출 주소를 경보 서버에 넘김" 0 "$deploy/run-alert.sh"
+want="cam1=srt://100.64.0.1:8890?streamid=publish:cam1:pubuser:PubSecret123,cam2=srt://100.64.0.1:8890?streamid=publish:cam2:pubuser:PubSecret123"
+[ "$(cat "$tmp/publish.txt" 2>/dev/null)" = "$want" ] && ok "  넘긴 값이 Larix 주소와 같은 꼴" || bad "  넘긴 값이 Larix 주소와 같은 꼴" "다른 값"
+not_contains "  실행 출력에도 송출 비밀번호 없음" "PubSecret123"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/python"
+good; echo "HAWKEYE_PUBLISH_STREAMS=cam3=srt://100.64.0.9:9000?streamid=publish:cam3:other:OtherSecret" >> "$tmp/.env"
+expect_exit "직접 준 송출 주소를 그대로 씀" 0 "$deploy/run-alert.sh" --check
+contains "  직접 준 주소" "cam3=srt://100.64.0.9:9000"
+not_contains "  직접 준 주소의 비밀번호도 가림" "OtherSecret"
+not_contains "  직접 준 주소의 계정도 가림" "other"
+good; sed -i 's/^HAWKEYE_PUBLISH_USER=.*/HAWKEYE_PUBLISH_USER=/' "$tmp/.env"
+expect_exit "송출 계정이 없어도 경보 서버는 뜸" 0 "$deploy/run-alert.sh" --check
+contains "  촬영 탭을 못 쓴다고 알림" "촬영 송출 : 없음"
 
 echo "== relay/replay-server.sh --dry-run"
 good
