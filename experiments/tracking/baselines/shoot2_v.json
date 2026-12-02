@@ -8,7 +8,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR",
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ],
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C10",
@@ -18,7 +32,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C11",
@@ -28,7 +51,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C12",
@@ -40,7 +72,25 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ],
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C13",
@@ -51,7 +101,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C14",
@@ -62,7 +126,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C15",
@@ -73,7 +151,20 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C17",
@@ -83,7 +174,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C18",
@@ -93,7 +193,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C19",
@@ -104,7 +213,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C2",
@@ -115,7 +238,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C20",
@@ -126,7 +263,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR",
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ],
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C21",
@@ -137,7 +288,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C3",
@@ -148,7 +313,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C4",
@@ -159,7 +338,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C5",
@@ -171,7 +364,25 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR",
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ],
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "C6",
@@ -182,7 +393,21 @@
   "correct": true,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "3": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "3",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N1",
@@ -192,7 +417,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N10",
@@ -202,7 +436,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N11",
@@ -212,7 +455,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N12",
@@ -222,7 +474,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N2",
@@ -232,7 +493,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N3",
@@ -242,7 +512,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N4",
@@ -252,7 +531,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N5",
@@ -262,7 +550,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N6",
@@ -272,7 +569,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N8-1",
@@ -282,7 +588,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N8-2",
@@ -292,7 +607,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "N9",
@@ -303,7 +627,21 @@
   "correct": false,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK",
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
+   ],
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "T1",
@@ -313,7 +651,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
+   ]
+  ]
  },
  {
   "pair": "T10",
@@ -323,7 +670,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
+   ]
+  ]
  },
  {
   "pair": "T2",
@@ -333,7 +689,16 @@
   "correct": false,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "T3",
@@ -343,7 +708,16 @@
   "correct": true,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
+   ]
+  ]
  },
  {
   "pair": "T4",
@@ -351,7 +725,9 @@
   "correct": false,
   "people": 1,
   "people_ok": true,
-  "no_verdict": true
+  "no_verdict": true,
+  "last_verdicts": {},
+  "verdict_owners": []
  },
  {
   "pair": "T5",
@@ -361,7 +737,16 @@
   "correct": false,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "T6",
@@ -371,7 +756,16 @@
   "correct": false,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "T8",
@@ -381,7 +775,16 @@
   "correct": false,
   "people": 1,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "2": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "2",
+    "CLEAR"
+   ]
+  ]
  },
  {
   "pair": "T9",
@@ -392,6 +795,20 @@
   "correct": false,
   "people": 2,
   "people_ok": true,
-  "no_verdict": false
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "3": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "3",
+    "CLEAR"
+   ]
+  ]
  }
 ]

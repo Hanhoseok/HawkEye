@@ -249,10 +249,23 @@ class ShelfEventFuser:
                 by_sensor[-1 if s.delta_g < 0 else 1][self.config.sensor_kinds.get(s.slot)] += sum(self._sensor_counts([s]))
             # 센서 레인의 종류: 센서가 센 만큼은 센서 개수. 카메라가 더 많이 봤으면 sensor_kind_rule 이 정한다 (max = 남는 만큼 카메라 개수로 더 셈)
             more = self.config.sensor_kind_rule == "max"
-            rest_removed = {k: n - (by_sensor[-1][k] if k in covered else 0) for k, n in cam_removed.items()
-                            if k not in covered or (more and n > by_sensor[-1][k])}
-            rest_added = {k: n - (by_sensor[1][k] if k in covered else 0) for k, n in cam_added.items()
-                          if k not in covered or (more and n > by_sensor[1][k])}
+            extra_kinds: dict[int, dict[str, int]] = {-1: {}, 1: {}}
+            notes: dict[tuple[int, str], str] = {}
+            if more:
+                # 다른 카메라 = 개수를 안 쓰는 쪽 — 센서 · 그 카메라와 맞춰 보고 셀 것만 남긴다 (후속 70)
+                if use is not None:
+                    other, other_name = visit_kinds(visit), "선반 지도"
+                elif self.config.count_source != "overview" and count is not None:
+                    other, other_name = (Counter(count.removed_by), Counter(count.added_by)), "전체 카메라"
+                else:
+                    other, other_name = None, ""
+                extra_kinds, notes = self._camera_extra(covered, sensor, by_sensor, {-1: cam_removed, 1: cam_added},
+                                                        None if other is None else {-1: other[0], 1: other[1]}, other_name)
+            # 카메라가 본 순서 그대로 (주인 묻기의 종류 순서가 예전과 같게)
+            rest_removed = {k: n if k not in covered else extra_kinds[-1][k] for k, n in cam_removed.items()
+                            if k not in covered or k in extra_kinds[-1]}
+            rest_added = {k: n if k not in covered else extra_kinds[1][k] for k, n in cam_added.items()
+                          if k not in covered or k in extra_kinds[1]}
             removed, added = s_removed + sum(rest_removed.values()), s_added + sum(rest_added.values())
             kinds = Counter(rest_removed)
             for s in sensor:
@@ -267,10 +280,14 @@ class ShelfEventFuser:
             elif use is not None:
                 source = "overview+vision"
             extra += " / 종류별 합침: " + (", ".join(parts) or "변화 없음")
-            left = [f"{k} {'-' if sign < 0 else '+'}{n - by_sensor[sign][k]}" for sign, cam in ((-1, cam_removed), (1, cam_added))
+            left = [(sign, k, f"{k} {'-' if sign < 0 else '+'}{n - by_sensor[sign][k]}")
+                    for sign, cam in ((-1, cam_removed), (1, cam_added))
                     for k, n in sorted(cam.items()) if k in covered and n > by_sensor[sign][k]]
-            if left:
-                extra += f" — 센서 레인인데 카메라만 본 것 {', '.join(left)}" + (" (카메라 개수로 셈)" if more else " (안 셈)")
+            if left and not notes:
+                extra += f" — 센서 레인인데 카메라만 본 것 {', '.join(t for _, _, t in left)}" + (" (카메라 개수로 셈)" if more else " (안 셈)")
+            elif left:
+                extra += " — 센서 레인인데 카메라만 본 것 " + ", ".join(
+                    f"{t} ({notes.get((sign, k), '카메라 개수로 셈')})" for sign, k, t in left)
             if (removed, added) != (visit.removed, visit.added):
                 extra += f" (선반 지도 -{visit.removed}+{visit.added})"
         else:
@@ -318,6 +335,40 @@ class ShelfEventFuser:
         self.records.append(FusedRecord("visit", start_ms, end_ms, out.person_id, how,
                                         out.detail if not held else detail + extra + " / 든 사람: " + self._held_text(held)))
         return out
+
+    def _camera_extra(self, covered: set, sensor: list[SensorEvent], by_sensor: dict, cam: dict, other: dict | None,
+                      other_name: str) -> tuple[dict[int, dict[str, int]], dict[tuple[int, str], str]]:
+        """센서 레인 종류에서 개수 쓰는 카메라가 센서보다 더 본 것 가운데 **셀 것** (sensor_kind_rule="max").
+        cam · other = {-1: 꺼냄 종류별 개수, 1: 놓음 종류별 개수} — other 는 다른 카메라, 없으면 None.
+        돌려줌: ({방향: {종류: 셀 개수}}, {(방향, 종류): 안 센 까닭}). 예외 규칙이 없으면 예전 max 그대로 (남는 만큼 다 셈)."""
+        surplus = {d: {k: cam[d][k] - by_sensor[d][k] for k in covered if cam[d][k] > by_sensor[d][k]} for d in (-1, 1)}
+        notes: dict[tuple[int, str], str] = {}
+        recorded = any(s.slot in self.config.sensor_kinds for s in sensor)
+        if not recorded or other is None:
+            # 센서 '0' 은 놓침일 수 있고 (3차 T05 · 4차 S1), 다른 카메라가 없으면 같은 사건인지 견줄 근거가 없다
+            return surplus, notes
+        if self.config.sensor_other_agree and all(by_sensor[-1][k] - by_sensor[1][k] == other[-1][k] - other[1][k]
+                                                  for k in covered):
+            # 센서와 다른 카메라가 종류마다 같은 순변화 — 개수 쓰는 카메라만 다르게 본 것은 안 센다
+            for d in (-1, 1):
+                for k in surplus[d]:
+                    notes[(d, k)] = f"센서 · {other_name}가 같게 봄 — 안 셈"
+            return {-1: {}, 1: {}}, notes
+        if self.config.sensor_kind_swap:
+            for d in (-1, 1):
+                spare = sorted(k for k in covered if by_sensor[d][k] > cam[d][k])
+                left = sum(by_sensor[d][k] - cam[d][k] for k in spare)
+                for k in sorted(surplus[d]):
+                    alone = cam[d][k] - max(by_sensor[d][k], other[d][k])      # 다른 카메라도 봤으면 받쳐진 것 — 안 깎는다
+                    take = min(max(0, alone), left)
+                    if take <= 0:
+                        continue
+                    left -= take
+                    surplus[d][k] -= take
+                    same = f"센서 {', '.join(spare)} 와 같은 물건으로 봄 — 안 셈"
+                    notes[(d, k)] = same if surplus[d][k] == 0 else f"{take}개는 {same}, 나머지는 카메라 개수로 셈"
+                surplus[d] = {k: n for k, n in surplus[d].items() if n > 0}
+        return surplus, notes
 
     @staticmethod
     def _held_text(held: list[tuple[str, int | None]]) -> str:
