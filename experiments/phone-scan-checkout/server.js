@@ -103,7 +103,21 @@ function lanIp() {
   return candidates.length ? candidates[0].address : null;
 }
 
+// npm run start:tunnel 로 켠 터널의 상태. DB에 저장하지 않으므로 서버를 끄면 사라진다
+// (예전처럼 꺼진 터널 주소가 QR에 남지 않게).
+let tunnel = { state: 'off', url: null, message: '' };
+
+function broadcastAll(event, data) {
+  for (const s of sessions.values()) broadcast(s, event, data);
+}
+
+function setTunnelState(next) {
+  tunnel = { state: next.state, url: next.url || null, message: next.message || '' };
+  broadcastAll('publicurl', publicUrlInfo());
+}
+
 function resolvePublicBase() {
+  if (tunnel.state === 'ready' && tunnel.url) return { base: tunnel.url, source: 'tunnel', warnings: [] };
   const fromSetting = (store.getSetting('public_url') || '').trim();
   const fromEnv = (process.env.PUBLIC_URL || '').trim();
   let base = fromSetting || fromEnv;
@@ -119,7 +133,21 @@ function resolvePublicBase() {
   } else if (base.startsWith('http://')) {
     warnings.push('HTTP 주소입니다. 휴대폰 브라우저는 HTTPS가 아니면 카메라를 막으므로 바코드 직접 입력만 가능합니다. README의 HTTPS 설정을 참고하세요.');
   }
+  if (tunnel.state !== 'off') {
+    warnings.unshift(tunnel.state === 'unavailable' || tunnel.state === 'failed'
+      ? `터널을 쓸 수 없어 이 주소를 씁니다: ${tunnel.message}`
+      : '터널이 준비되면 QR 주소가 자동으로 바뀝니다.');
+  }
   return { base, source, warnings };
+}
+
+function publicUrlInfo() {
+  const pub = resolvePublicBase();
+  return {
+    value: store.getSetting('public_url') || '', env: process.env.PUBLIC_URL || '',
+    effective: pub.base, source: pub.source, warnings: pub.warnings, lanIp: lanIp(),
+    tunnel: { ...tunnel },
+  };
 }
 
 // ---------- API: 세션 ----------
@@ -270,22 +298,22 @@ app.delete('/api/products/:id', (req, res) => {
 });
 
 // ---------- API: 설정 ----------
-app.get('/api/settings/public-url', (_req, res) => {
-  const pub = resolvePublicBase();
-  res.json({ value: store.getSetting('public_url') || '', env: process.env.PUBLIC_URL || '', effective: pub.base, source: pub.source, warnings: pub.warnings, lanIp: lanIp() });
-});
+app.get('/api/settings/public-url', (_req, res) => res.json(publicUrlInfo()));
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.put('/api/settings/public-url', (req, res) => {
   const v = String((req.body && req.body.value) || '').trim().replace(/\/+$/, '');
   if (v && !/^https?:\/\/[^\s/]+/.test(v)) return res.status(400).json({ error: 'http:// 또는 https:// 로 시작하는 주소를 입력하세요.' });
   store.setSetting('public_url', v);
-  const pub = resolvePublicBase();
-  res.json({ value: v, effective: pub.base, source: pub.source, warnings: pub.warnings });
+  const info = publicUrlInfo();
+  broadcastAll('publicurl', info);
+  res.json(info);
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'not_found' }));
 
 // ---------- 시작 ----------
-function start({ port = PORT, host = '0.0.0.0', log = true } = {}) {
+function start({ port = PORT, host = '0.0.0.0', log = true, withTunnel = false } = {}) {
+  if (withTunnel) tunnel = { state: 'starting', url: null, message: '터널을 여는 중' };
   if (store.seedIfEmpty() && log) console.log('샘플 상품 6개를 등록했습니다. (최초 실행)');
   const server = http.createServer(app);
   return new Promise((resolve) => {
@@ -322,4 +350,4 @@ if (require.main === module) {
   start().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { app, start, _internal: { sessions, startNewCart, resolvePublicBase } };
+module.exports = { app, start, setTunnelState, _internal: { sessions, startNewCart, resolvePublicBase } };

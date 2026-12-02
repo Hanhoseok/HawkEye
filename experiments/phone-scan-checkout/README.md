@@ -66,6 +66,26 @@ npm run export:orders
      ```
      설치 후 PowerShell 창을 새로 여세요.
    - macOS: `brew install cloudflared`
+
+### 한 번에 켜기 (권장)
+
+```bash
+npm run start:tunnel
+```
+
+- 서버와 터널이 함께 켜집니다. 10~20초 뒤 터미널에 `터널 준비 완료`와 공개 주소가 나옵니다.
+- 노트북의 계산대 화면(http://localhost:3000/)은 **새로고침 없이** QR이 그 주소로 바뀝니다. 주소를 복사해 붙여넣을 필요가 없습니다.
+- 터널 주소는 DB에 저장하지 않습니다. 터널을 끄면 QR은 원래 주소(저장된 설정 또는 같은 Wi-Fi 주소)로 돌아갑니다.
+- 터미널에서 Ctrl+C를 누르거나 창을 닫으면 서버와 터널이 함께 꺼집니다. 다시 켜면 주소가 새로 바뀌고, QR도 자동으로 따라갑니다.
+- cloudflared가 예기치 않게 꺼지면 최대 5번까지 자동으로 다시 켭니다.
+- `[cloudflared] DNS 조회 경고 (연결에는 영향 없음)` 줄은 무시해도 됩니다.
+- 연결이 안 되면 UDP를 막는 망일 수 있습니다. PowerShell에서 TCP 방식으로 켜 보세요: `$env:TUNNEL_PROTOCOL="http2"; npm run start:tunnel`
+- 작업 관리자로 강제 종료하면 `cloudflared.exe`가 남을 수 있습니다. 그때는 작업 관리자에서 `cloudflared.exe`도 끝내 주세요.
+
+### 직접 켜기
+
+아래는 서버와 터널을 따로 켜는 방법입니다.
+
 2. 터미널 1에서 서버 실행:
    ```bash
    npm start
@@ -136,11 +156,13 @@ npm run export:orders
 ```
 server.js          Express 서버, 세션/장바구니(메모리), SSE, API
 db.js              SQLite(상품, 설정, 주문 기록), 바코드 정규화, 샘플 상품
+tunnel.js          cloudflared 실행·주소 읽기·자동 재시작 (npm run start:tunnel)
+scripts/           start-with-tunnel.js(서버+터널), export-orders.js(결제 기록 CSV)
 public/index.html  계산대(노트북)  + js/checkout.js
 public/admin.html  상품 등록        + js/admin.js
 public/scan.html   스캔(휴대폰)     + js/scan.js, js/dedupe.js, js/scan-queue.js
 public/samples.html 등록 상품 바코드 이미지(JsBarcode)
-test/              node:test 기반 API/중복방지 테스트
+test/              node:test 기반 API/중복방지/스캔 대기열/터널 테스트 (fixtures/ 에 가짜 cloudflared)
 data/shop.db       SQLite 파일 (자동 생성)
 ```
 
