@@ -1,0 +1,3 @@
+time_sec,wall_time,lane,product,event,before,after,delta,distance_mm,in_video,raw_sec,angle1_sec,start_sec
+9.49,16:40:02,L2,동과루,REMOVE,3,2,-1,246,1,9.49,8.81,8.439
+12.49,16:40:05,L1,칸타타 스위트아메리카노 275ml,REMOVE,1,0,-1,332,1,12.49,11.81,5.057
