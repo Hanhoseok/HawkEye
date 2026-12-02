@@ -73,6 +73,24 @@ def region_of(boxes: list, pad: float = PAD, near: float = NEAR) -> tuple[float,
             max(b[3] for b in boxes) + pad, max(b[4] for b in boxes) + pad)
 
 
+SAME_PLACE = 0.5
+"""이만큼 겹친 상자는 같은 자리다 (선반 위 물건 자리를 모을 때)."""
+
+
+def places_of(boxes: list, near: float = NEAR) -> list:
+    """선반 위 **물건이 놓여 있던 자리들** — 선반 자리(region_of)를 잡은 그 상자들에서 같은 자리(SAME_PLACE 이상 겹침)를 하나로 줄인 것.
+    선반 자리는 이 상자들을 감싼 네모 + 여유라 빈 곳도 들어간다. '선반 위에 있다'는 이 자리들과 겹치는지로 따진다."""
+    if not boxes:
+        return []
+    xs, ys = sorted(center(b)[0] for b in boxes), sorted(center(b)[1] for b in boxes)
+    mx, my = xs[len(xs) // 2], ys[len(ys) // 2]
+    out: list = []
+    for b in sorted((b for b in boxes if abs(center(b)[0] - mx) <= near and abs(center(b)[1] - my) <= near), key=lambda b: -b[5]):
+        if all(iou(b, k) < SAME_PLACE for k in out):
+            out.append(b)
+    return out
+
+
 def inside(items: list, region, score: float = SCORE, limit: float = MERGE) -> list:
     """선반 자리 안의 상품 상자 (가운데 점으로 본다, 점수 score 이상, 겹친 것은 하나로)."""
     if region is None:
@@ -135,6 +153,8 @@ class OverviewCounter:
 
     def reset(self) -> None:
         self.region = self._given
+        self.places: list | None = None
+        """선반 위 물건이 놓여 있던 자리들 (places_of). 선반 자리를 밖에서 정해 줬으면 모른다 (None)."""
         self.fed = False
         """상품 탐지 결과를 한 번이라도 받았나 — 안 받았으면 판정이 기다리지 않는다."""
         self._buffer: list[tuple[float, list, list]] = []
@@ -160,6 +180,7 @@ class OverviewCounter:
         first = self._buffer[0][0]
         boxes = [it for t, its, _ in self._buffer if t - first <= self.start_ms for it in its if it[5] >= SCORE]
         self.region = region_of(boxes)
+        self.places = places_of(boxes) or None
         if self.region is None:
             self._buffer = self._buffer[-1:]   # 아직 상품을 못 봤다 — 볼 때까지 미룬다
             return
@@ -287,6 +308,12 @@ class HolderTracker:
         self._recent: dict[tuple[int, str], deque] = {}
         self._fresh: list[tuple[int, str, float, float]] = []
         self._told: set[tuple[int, str]] = set()
+        self._run: dict[tuple[int, str], float] = {}
+        """(신원, 종류) → 지금 든 구간이 시작한 때. 든 구간 = 그 손에서 그 종류를 본 장면이 HOLD_WITHIN_MS 넘게 안 끊긴 것."""
+        self._told_run: dict[tuple[int, str], float] = {}
+        """fresh 로 알린 (신원, 종류) → 그때의 든 구간이 시작한 때."""
+        self._dropped: dict[tuple[int, str], float] = {}
+        """판정이 '안 셈'으로 버린 (신원, 종류) → 그 든 구간이 시작한 때 (drop). 그 구간은 다시 안 알리고, 끊겼다 다시 들면 알린다."""
 
     def update(self, ms: float, items: list, people: list, region) -> None:
         """전체 카메라 한 장면. people = [(신원, 사람 상자, 관절), …]. region = 선반 자리 (아직 없으면 아무것도 안 적는다)."""
@@ -304,6 +331,8 @@ class HolderTracker:
             if pid is not None:
                 self.samples.append((ms, pid, it[0]))
                 recent = self._recent.setdefault((pid, it[0]), deque(maxlen=self.min_frames))
+                if not recent or ms - recent[-1] > HOLD_WITHIN_MS:
+                    self._run[(pid, it[0])] = ms   # 새 든 구간
                 recent.append(ms)
                 if len(recent) == self.min_frames and ms - recent[0] <= HOLD_WITHIN_MS:
                     self._fresh.append((pid, it[0], recent[0], ms))
@@ -319,6 +348,13 @@ class HolderTracker:
             recent.setdefault((pid, name), deque(maxlen=self.min_frames)).append(ms)
         self._recent = recent
         self._fresh = [(flip.get(pid, pid) if first >= since_ms else pid, name, first, ms) for pid, name, first, ms in self._fresh]
+        run: dict[tuple[int, str], float] = {}
+        last: dict[tuple[int, str], float] = {}
+        for ms, pid, name in sorted(self.samples):
+            if (pid, name) not in last or ms - last[(pid, name)] > HOLD_WITHIN_MS:
+                run[(pid, name)] = ms
+            last[(pid, name)] = ms
+        self._run = run
 
     def mark_told(self, pid: int, name: str) -> None:
         """그 사람의 그 종류는 이미 '방금 든 것'으로 알렸다 — 다시 알리지 않는다 (번호를 바꿔 읽어 주인이 옮겨진 것)."""
@@ -333,11 +369,63 @@ class HolderTracker:
         out = []
         for pid, name, first, ms in self._fresh:
             key = (self.resolve(pid), name)
-            if key not in self._told:
-                self._told.add(key)
-                out.append((key[0], name, first, ms))
+            run = self._run.get((pid, name), first)
+            if key in self._told or self._dropped.get(key) == run:
+                continue   # 이미 알렸다 / '안 셈'으로 버린 바로 그 든 구간이다
+            self._told.add(key)
+            self._told_run[key] = run
+            out.append((key[0], name, first, ms))
         self._fresh = []
         return out
+
+    def drop(self, pid: int, name: str) -> None:
+        """방금 알린 '든 것'을 판정이 안 셌다 (선반에서 시작한 든 구간이 아니다) — 흔적 없이 버린다 (fusion.hold_per_run).
+
+        물건의 시작은 언제나 선반이다. 선반 밖에서 시작한 든 구간은 그 선반에서 꺼낸 것이 아니다 — 들고 들어온 것이거나 잘못 읽힌 것이다
+        (4차: 42편 가운데 16편에서 들어오는 길 1.5 ~ 2.9초에 손에 상품이 있다고 읽혔다). 그 구간은 다시 안 알리지만, 끊겼다 다시 들면
+        새 든 구간으로 또 알린다. 버리지 않으면 '같은 사람 · 같은 종류는 한 번'이 그 구간에 쓰여, 뒤에 선반에서 진짜 든 것을 안 센다 (4차 C13)."""
+        key = (self.resolve(pid), name)
+        if key in self._told_run:
+            self._dropped[key] = self._told_run[key]
+            self._told.discard(key)
+
+    def holds(self, gap_ms: float = HOLD_WITHIN_MS) -> list[tuple[float, float, int, str]]:
+        """확정된 '들고 있음' 구간들 — (시작 ms, 끝 ms, 신원, 종류), 시작 순. 확실한 장면만 쓴다 (헷갈린 장면은 뺀다).
+
+        구간 = 그 사람 손에서 그 종류를 본 장면이 gap_ms 넘게 끊기지 않고 이어진 것. 그 안에서 min_frames 장면이 HOLD_WITHIN_MS 안에
+        모인 적이 있어야 하고, 시작은 처음 그렇게 모인 장면들의 첫 장면이다 (fresh 와 같은 기준). fresh 와 달리 같은 사람 · 같은 종류도
+        끊겼다 다시 들면 또 나온다 — 건넸다 돌려받은 것을 보려고 (fusion.handover)."""
+        by: dict[tuple[int, str], list[float]] = {}
+        for ms, pid, name in self.samples:
+            by.setdefault((self.resolve(pid), name), []).append(ms)
+        out = []
+        for (pid, name), times in by.items():
+            times.sort()
+            run: list[float] = []
+            for t in times + [None]:
+                if t is not None and (not run or t - run[-1] <= gap_ms):
+                    run.append(t)
+                    continue
+                first = next((run[i] for i in range(len(run) - self.min_frames + 1)
+                              if run[i + self.min_frames - 1] - run[i] <= HOLD_WITHIN_MS), None)
+                if first is not None:
+                    out.append((first, run[-1], pid, name))
+                run = [t] if t is not None else []
+        return sorted(out)
+
+    def count(self, pid: int, name: str, start_ms: float, end_ms: float) -> int:
+        """[start_ms, end_ms] 에 그 사람 손에서 그 종류를 본 (확실한) 장면 수."""
+        return sum(1 for ms, p, cls in self.samples if cls == name and start_ms <= ms <= end_ms and self.resolve(p) == pid)
+
+    def last_seen(self, pid: int, name: str, before_ms: float) -> float | None:
+        """before_ms 전에 그 사람 손에서 그 종류를 마지막으로 본 (확실한) 장면의 시각. 없으면 None."""
+        times = [ms for ms, p, cls in self.samples if cls == name and ms < before_ms and self.resolve(p) == pid]
+        return max(times) if times else None
+
+    def first_seen(self, pid: int, name: str, start_ms: float, until_ms: float) -> float | None:
+        """[start_ms, until_ms] 에 그 사람 손에서 그 종류를 처음 본 (확실한) 장면의 시각. 없으면 None."""
+        times = [ms for ms, p, cls in self.samples if cls == name and start_ms <= ms <= until_ms and self.resolve(p) == pid]
+        return min(times) if times else None
 
     def first_holders(self, name: str, start_ms: float, until_ms: float, unsure: bool = False) -> list[int]:
         """[start_ms, until_ms] 에 그 종류를 든 사람들 — 먼저 든 순서. 방문 전에 이미 들고 있던 사람은 뺀다."""
