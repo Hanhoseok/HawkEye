@@ -27,7 +27,7 @@
 | 절도 판정 | 🔶 절도 4/9. 판정이 안 나온 쌍 8개(영상 끝) | `docs/results-summary.md` §0 |
 | 결제 | 🔶 계산대 체류 = 결제. 결제 라벨 도구(`scripts/label_payments.py`)로 재평가, 실제 결제 연동은 아직 | `docs/multiview-progress.md` 후속 8 |
 | 선반 센서 | ⬜ 입력 자리와 가짜 기록 시험만. 실제 센서(`experiments/arduino`) 미연결 | `docs/multiview-design.md` M-8 |
-| 실시간 | 🔶 녹화본을 카메라 속도로 흘린 흉내만. 실제 카메라 미확인, 카메라당 초당 4~5장 | `docs/multiview-progress.md` 1-7 |
+| 실시간 | 🔶 녹화본을 카메라 속도로 흘린 흉내만. 실제 카메라 미확인, 카메라당 초당 4~5장. 팀 서버에서 돌리는 실행(`scripts/live_run.py` — rtsp 입력 · 경보 · 상품 상자 · 서버 센서 · 결제 기록)은 만들었고 서버에서는 아직 안 돌림 | `docs/multiview-progress.md` 1-7 · 후속 87 |
 | 확인 도구 | ✅ **분석 도구** (`python workbench/server.py`) — 갤러리 + 질문별 한 쌍 분석 + 수치 조정 + 정답 적기 + 새 영상 추가. 2차·3차 촬영을 위에서 골라 본다(3차는 바닥 지도 포함). 예전 페이지: 오판 장면 보기 · 구역 편집 (`python scripts/review_serve.py`) | [`workbench/README.md`](workbench/README.md), `docs/multiview-progress.md` 후속 4·7·10·11·12·13·40 |
 
 아래 표는 층별 상태다 (카메라 1대 기준, 2026-10-14 까지).
@@ -189,7 +189,7 @@ configs/store01_shoot3_judge.yaml  (있을 때만) 같은 것의 3차 촬영 몫
 zones/                     카메라별 구역 파일 (SHELF / CHECKOUT / EXIT / OUTSIDE), store01_dual/ 은 카메라 2대(바닥 지도·칸), store01_shoot3/ · store01_shoot4/ 는 3 · 4차 촬영
 src/
   core/                    types.py(층 사이 형식) · config.py(설정) · protocols.py(인터페이스)
-  inputs/                  영상 읽기, 두 카메라 시차(sync.py), 실시간 입력(live_source.py), 영상 파일의 소리 읽기(audio_read.py — 결제 소리 · 소리로 시차 맞추기)
+  inputs/                  영상 읽기, 두 카메라 시차(sync.py), 실시간 입력(live_source.py), 서버에 쌓이는 센서 · 결제 기록 읽기(live_feeds.py), 영상 파일의 소리 읽기(audio_read.py — 결제 소리 · 소리로 시차 맞추기)
   detectors/               ① 사람 탐지(YOLO / YOLO-pose), 선반 물건 탐지기, 사람 아님 영역(masked.py)
   trackers/                ① BoT-SORT / ByteTrack 어댑터, 교체 지점 factory.py
   identity/                ② 매장 단위 신원, 외형 모델 어댑터
@@ -225,6 +225,7 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | | `sync_pair.py` · `calibrate_floor.py` | 두 화면을 보며 시차 확정 · 바닥 보정점으로 바닥 지도 만들기 |
 | | `label_payments.py` | 두 화면을 보며 결제 시각·개수·시차를 적는 도구 (`labels/store01_dual/payments.csv`) |
 | | `fake_sensor.py` · `live_sim.py` | 가짜 선반 센서 기록 만들기 · 녹화본을 카메라 속도로 흘리는 실시간 흉내 |
+| | `live_run.py` | 실시간 카메라 2대로 판정 돌리기 (팀 서버용) — `--camera angle1=rtsp://… --camera angle0=rtsp://…`, 경보 `--alert-server`, 서버 기록 `--sensor-dir` · `--payment-dir` (후속 87) |
 | **확인 페이지** | `review_serve.py` | 오판 장면 보기·구역 편집 페이지를 여는 로컬 서버 (내 컴퓨터에서만 열림) |
 | | `review_export.py` · `review_viewer.html` · `review_cases.js` | 오판 장면 보기 — 기록을 다시 판정하며 상자·신원·관절·짝·판정을 원본 영상 위에 그림 |
 | | `zone_editor.py` · `zone_editor.html` | 구역 편집 — 영상 위에서 구역을 고치고 초안으로 38쌍 판정을 돌려 비교한 뒤 적용 |

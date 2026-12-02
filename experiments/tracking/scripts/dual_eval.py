@@ -111,13 +111,18 @@ def set_profile(shoot: int) -> None:
     JUDGE_FILE = ROOT / "configs" / JUDGE_FILES[shoot if shoot >= 3 else 2]
 
 
+BASE_PAIR = "_base"
+"""영상이 아니라 '구역을 그린 기준 화면 자리 그대로'를 뜻하는 이름 (실시간 카메라, scripts/live_run.py — 후속 87)."""
+
+
 def zones_dir(pair: str) -> Path:
-    """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다."""
+    """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다.
+    BASE_PAIR 는 옮기지 않은 기본 구역."""
     if SHOOT < 3:
         return ZONES
     if pair not in _PAIR_ZONES:
         import shoot3_eval
-        _PAIR_ZONES[pair] = shoot3_eval.make_pair_zones(pair, OUT / "zones", ZONES)
+        _PAIR_ZONES[pair] = shoot3_eval.make_pair_zones(pair, OUT / "zones", ZONES, identity=pair == BASE_PAIR)
     return _PAIR_ZONES[pair]
 
 
@@ -126,6 +131,9 @@ def detail_point_for(pair: str):
     if SHOOT < 3:
         return None
     import shoot3_eval
+    if pair == BASE_PAIR:
+        import numpy as np
+        return shoot3_eval.detail_point(np.eye(3))
     return shoot3_eval.detail_point(shoot3_eval.homographies("angle0")[pair])
 
 
@@ -250,6 +258,19 @@ def use_product_records(cfg: AppConfig) -> None:
     cfg.fusion.overview_instant = True   # 손에 든 것을 보면 바로 센다 (후속 59) — 방문이 끝나면 그 개수 · 주인으로 바뀐다
     cfg.fusion.holder_over_owner = True   # 주인을 정한 방문도 다른 손님이 먼저 든 상품은 그 손님에게 나눈다 (후속 71, 4차 C12)
     cfg.fusion.handover = True   # 손님끼리 건넨 것을 장부에 넣는다 (후속 70) — 든 손님이 경보, 건넨 손님은 확인 필요
+
+
+def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> None:
+    """실시간 경로(live_sim · live_run)의 센서 · 결제 설정 — judge_pair 가 --sensor · --payments 로 하는 것과 같게 (후속 87).
+    센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다."""
+    cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
+                               if sensor and (lanes is None or lane in lanes)}
+    if payments:
+        cfg.risk.payment_mode = "feed"
+        if SHOOT >= 3:
+            for key in ("share_surplus_payments", "partial_payment_alert"):
+                if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
+                    setattr(cfg.risk, key, True)
 
 
 def missing_model(cfg: AppConfig) -> Path | None:
