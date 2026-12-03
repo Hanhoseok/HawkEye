@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>매장 세팅</title>
+<style>
+:root { --bg:#f6f6f3; --panel:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e2e1dc; --soft:#efeee9; --accent:#2f6fdb; --ok:#1f8a4c; --bad:#c8382e; --warn:#b06f08; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161615; --panel:#1f1f1d; --ink:#ecebe6; --muted:#9c9b95; --line:#34332f; --soft:#2a2926; --accent:#6b9cf0; --ok:#4cc27f; --bad:#f0675c; --warn:#e9a63a; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 60px; }
+h1 { font-size: 19px; margin: 6px 0 2px; }
+.sub { color: var(--muted); font-size: 13px; }
+.steps { display:flex; gap:6px; flex-wrap:wrap; margin: 10px 0 12px; }
+.steps button { border:1px solid var(--line); background:var(--panel); color:var(--muted); border-radius: 999px; padding: 4px 12px; font:inherit; font-size:13px; cursor:pointer; }
+.steps button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.steps button.done { color: var(--ok); border-color: var(--ok); }
+section { display:none; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding: 14px 14px 16px; }
+section.on { display:block; }
+h2 { font-size: 16px; margin: 0 0 6px; }
+ol { margin: 6px 0 10px; padding-left: 20px; }
+.btn { border:1px solid var(--line); background:var(--soft); color:var(--ink); border-radius:8px; padding: 8px 14px; font:inherit; cursor:pointer; min-height: 40px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color:#fff; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity:.45; cursor:default; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin: 8px 0; }
+.pair { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+.cam h3 { font-size: 14px; margin: 4px 0; }
+canvas { width:100%; display:block; border-radius:6px; background:#000; touch-action:none; }
+img.shot { width:100%; border-radius:6px; display:block; background:#000; min-height: 60px; }
+input[type=number], input[type=text] { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 8px; width: 96px; }
+.msg { margin: 8px 0; font-size: 14px; }
+.msg .err { color: var(--bad); } .msg .warn { color: var(--warn); } .msg .ok { color: var(--ok); font-weight:600; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin: 6px 0; }
+.chip { border:1px solid var(--line); border-radius:999px; padding: 3px 10px; cursor:pointer; background:var(--panel); font-size:13px; }
+.chip.on { border-color: var(--accent); color: var(--accent); font-weight:600; }
+.tabs { display:flex; gap:6px; margin: 4px 0 8px; }
+.tabs button { flex:1; }
+.tabs button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+pre { background: var(--soft); border-radius:6px; padding:8px; font-size:12px; overflow:auto; max-height: 260px; white-space: pre-wrap; }
+.banner { font-size: 17px; font-weight: 700; color: var(--ok); margin: 6px 0; }
+.busy { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>매장 세팅</h1>
+<div class="sub" id="head">불러오는 중…</div>
+<div class="steps" id="steps"></div>
+
+<section id="s1">
+  <h2>1. 빈 바닥 찍기</h2>
+  <ol><li>폰 두 대를 지난 촬영과 비슷한 자리 · 각도로 놓고 송출을 켭니다.</li>
+      <li>바닥에 아무것도 놓지 않고, 사람이 두 화면 밖으로 나갑니다.</li>
+      <li>[빈 바닥 찍기]를 누릅니다. 두 화면이 맞게 나오는지 봅니다.</li></ol>
+  <div class="row"><button class="btn primary" id="bEmpty">빈 바닥 찍기</button><span class="busy" id="busy1"></span></div>
+  <div class="pair"><div class="cam"><h3>매장 카메라</h3><img class="shot" id="e_angle1" alt=""></div><div class="cam"><h3>진열대 카메라</h3><img class="shot" id="e_angle0" alt=""></div></div>
+  <div class="row"><button class="btn" id="n1">다음</button></div>
+</section>
+
+<section id="s2">
+  <h2>2. 바닥 점</h2>
+  <ol><li><b>바닥에 물건 4개를 네모로 놓습니다.</b> 타일 줄눈이 만나는 곳에 맞추면 반듯합니다. 넓게 놓을수록 좋습니다.</li>
+      <li>4개가 <b>두 화면 모두에</b> 다 보여야 합니다. 놓고 화면 밖으로 나갑니다.</li>
+      <li>[놓았음]을 누르고, 두 화면에서 놓은 4개를 하나씩 짚습니다 (순서는 상관없음 — 번호는 스스로 붙습니다).</li>
+      <li>네모의 가로(P1–P2)와 세로(P1–P3)를 줄자로 재서 cm 로 적습니다.</li></ol>
+  <div class="row"><button class="btn primary" id="bPlaced">놓았음 — 찍기</button><span class="busy" id="busy2"></span></div>
+  <div class="pair">
+    <div class="cam"><h3>매장 카메라 <span class="sub" id="m_angle1"></span></h3><canvas id="c_angle1"></canvas>
+      <div class="row"><button class="btn" data-clear="angle1">다시 짚기</button><button class="btn" data-turn="angle1">번호 돌리기</button></div></div>
+    <div class="cam"><h3>진열대 카메라 <span class="sub" id="m_angle0"></span></h3><canvas id="c_angle0"></canvas>
+      <div class="row"><button class="btn" data-clear="angle0">다시 짚기</button><button class="btn" data-turn="angle0">번호 돌리기</button></div></div>
+  </div>
+  <div class="sub">두 화면에서 같은 물건이 같은 번호여야 합니다. 다르면 [번호 돌리기]. 점을 끌어 물건 가운데(바닥에 닿은 곳)에 맞춥니다.</div>
+  <div class="row">가로 P1–P2 <input type="number" id="rw" min="1" step="0.5" inputmode="decimal"> cm · 세로 P1–P3 <input type="number" id="rd" min="1" step="0.5" inputmode="decimal"> cm</div>
+  <div class="msg" id="msg2"></div>
+  <div class="row"><button class="btn" id="n2">다음</button></div>
+</section>
+
+<section id="s3">
+  <h2>3. 구역</h2>
+  <div class="sub">지난 촬영의 구역을 처음 그림으로 올렸습니다. 꼭짓점을 끌어 지금 화면에 맞춥니다. 변을 두 번 누르면 꼭짓점이 생기고, 꼭짓점을 길게 누르면 지워집니다.</div>
+  <div class="msg" id="notes3"></div>
+  <div class="tabs"><button class="btn on" data-tab="angle1">매장 카메라 · 바닥 구역</button><button class="btn" data-tab="angle0">진열대 카메라 · 선반 · 레인</button></div>
+  <div class="chips" id="chips"></div>
+  <canvas id="c_zone"></canvas>
+  <div class="row">
+    <button class="btn" id="bZoom">고른 것 크게</button><button class="btn" id="bAll">전체 보기</button>
+    <span id="laneTools"><button class="btn" id="bAddLane">레인 더하기</button><button class="btn danger" id="bDelLane">레인 지우기</button>
+      이름 <input type="text" id="laneName" maxlength="8"></span>
+    <button class="btn" id="bReset">처음 그림으로</button>
+  </div>
+  <div class="msg" id="msg3"></div>
+  <div class="row"><button class="btn primary" id="bSave">저장하고 끝내기</button><span class="busy" id="busy3"></span></div>
+</section>
+
+<section id="s4">
+  <h2>4. 시작</h2>
+  <div class="banner" id="doneBanner"></div>
+  <div class="msg" id="msg4"></div>
+  <div class="sub">확인 그림 — 격자가 바닥에 붙어 있고, 구역 · 선반 · 레인이 제자리에 있는지 봅니다. 놓았던 물건은 이제 치워도 됩니다.</div>
+  <div class="pair"><div class="cam"><h3>매장 카메라</h3><img class="shot" id="k_angle1" alt=""></div><div class="cam"><h3>진열대 카메라</h3><img class="shot" id="k_angle0" alt=""></div></div>
+  <div class="row"><button class="btn primary" id="bStart">탐지 시작</button><button class="btn danger" id="bStop">멈춤</button><span id="runState" class="sub"></span></div>
+  <pre id="log"></pre>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const CAMS = ['angle1', 'angle0'];
+const COLORS = { SHELF: '#2fbf71', CHECKOUT: '#e9a63a', EXIT: '#f0675c', OTHER: '#6b9cf0', shelfbox: '#ffd60a', lane: '#ff4fd8' };
+const S = { state: null, step: 1, marks: { angle1: [], angle0: [] }, zones: null, tab: 'angle1', sel: null, saved: null };
+let W = 1920, H = 1080;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || ('오류 ' + r.status));
+  return d;
+}
+const clone = v => JSON.parse(JSON.stringify(v));
+
+// ---------------------------------------------------------------- 화면 위에 그리고 끄는 판
+class Stage {
+  constructor(canvas, opts = {}) {
+    this.cv = canvas; this.img = null; this.shapes = []; this.sel = null; this.view = [-0.04, -0.04, 1.04, 1.04];
+    this.opts = opts; this.drag = null; this.lastTap = 0; this.press = null;
+    canvas.addEventListener('pointerdown', e => this.down(e));
+    canvas.addEventListener('pointermove', e => this.move(e));
+    canvas.addEventListener('pointerup', e => this.up(e));
+    canvas.addEventListener('pointercancel', e => this.up(e));
+    window.addEventListener('resize', () => this.draw());
+  }
+  setImage(url) { const im = new Image(); im.onload = () => { this.img = im; this.draw(); }; im.src = url; }
+  size() { const w = this.cv.clientWidth || 300, dpr = window.devicePixelRatio || 1; const [x0, y0, x1, y1] = this.view;
+    const h = w * ((y1 - y0) * H) / ((x1 - x0) * W); if (this.cv.width !== Math.round(w * dpr) || this.cv.height !== Math.round(h * dpr)) { this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr); }
+    this.cv.style.height = h + 'px'; return { w, h, dpr }; }
+  px(p) { const { w, h } = this._s, [x0, y0, x1, y1] = this.view; return [(p[0] - x0) / (x1 - x0) * w, (p[1] - y0) / (y1 - y0) * h]; }
+  ratio(x, y) { const { w, h } = this._s, [x0, y0, x1, y1] = this.view; return [x0 + x / w * (x1 - x0), y0 + y / h * (y1 - y0)]; }
+  zoomTo(pts) { if (!pts || !pts.length) return; const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    let cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    let half = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)), 0.04) * 1.2;
+    this.view = [cx - half, cy - half, cx + half, cy + half]; this.draw(); }
+  zoomOut() { this.view = [-0.04, -0.04, 1.04, 1.04]; this.draw(); }
+  draw() {
+    const s = this._s = this.size(), ctx = this.cv.getContext('2d');
+    ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0); ctx.fillStyle = '#111'; ctx.fillRect(0, 0, s.w, s.h);
+    if (this.img) { const a = this.px([0, 0]), b = this.px([1, 1]); ctx.drawImage(this.img, a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+    if (this.opts.under) this.opts.under(ctx, this);
+    for (const sh of this.shapes) {
+      const on = sh.id === this.sel, pts = sh.pts.map(p => this.px(p));
+      if (!pts.length) continue;
+      ctx.lineWidth = on ? 3 : 1.5; ctx.strokeStyle = sh.color; ctx.fillStyle = sh.color + (on ? '40' : '1c');
+      if (sh.closed && pts.length > 2) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      if (on || sh.points) pts.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0], p[1], sh.points ? 7 : 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = sh.color; ctx.stroke();
+        if (sh.points) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.font = 'bold 15px sans-serif'; ctx.strokeText('P' + (i + 1), p[0] + 9, p[1] - 8); ctx.fillText('P' + (i + 1), p[0] + 9, p[1] - 8); } });
+      if (sh.name && !sh.points) { const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+        ctx.font = (on ? 'bold ' : '') + '13px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff'; ctx.strokeText(sh.name, cx - 12, cy + 4); ctx.fillText(sh.name, cx - 12, cy + 4); }
+    }
+  }
+  at(e) { const r = this.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  hit(p) {   // 꼭짓점 → 안쪽 순서로 찾는다 (고른 것 먼저)
+    const order = this.shapes.slice().sort((a, b) => (b.id === this.sel) - (a.id === this.sel));
+    for (const sh of order) { if (!sh.points && sh.id !== this.sel) continue;
+      for (let i = 0; i < sh.pts.length; i++) { const q = this.px(sh.pts[i]); if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 18) return { sh, i }; } }
+    const r = this.ratio(p[0], p[1]);
+    for (const sh of order) if (sh.closed && inside(sh.pts, r)) return { sh, i: -1 };
+    return null;
+  }
+  down(e) {
+    const p = this.at(e), h = this.hit(p), now = Date.now();
+    this.cv.setPointerCapture(e.pointerId);
+    if (!h) { if (this.opts.tap) this.opts.tap(this.ratio(p[0], p[1])); return; }
+    if (h.sh.id !== this.sel) { this.sel = h.sh.id; if (this.opts.select) this.opts.select(h.sh.id); this.draw(); if (!h.sh.points) return; }
+    if (h.i < 0 && h.sh.free && now - this.lastTap < 350) { this.addVertex(h.sh, this.ratio(p[0], p[1])); this.lastTap = 0; return; }
+    this.lastTap = now;
+    this.drag = { sh: h.sh, i: h.i, from: this.ratio(p[0], p[1]), start: clone(h.sh.pts), moved: false };
+    if (h.i >= 0 && h.sh.free) this.press = setTimeout(() => { if (this.drag && !this.drag.moved && h.sh.pts.length > 3) { h.sh.pts.splice(h.i, 1); this.drag = null; this.changed(); } }, 650);
+  }
+  move(e) {
+    if (!this.drag) return;
+    const p = this.at(e), r = this.ratio(p[0], p[1]), d = this.drag, dx = r[0] - d.from[0], dy = r[1] - d.from[1];
+    if (Math.abs(dx) + Math.abs(dy) > 0.002) d.moved = true;
+    if (!d.moved) return;
+    if (d.i >= 0) d.sh.pts[d.i] = [d.start[d.i][0] + dx, d.start[d.i][1] + dy];
+    else if (!d.sh.points) d.sh.pts = d.start.map(q => [q[0] + dx, q[1] + dy]);
+    this.draw();
+  }
+  up() { clearTimeout(this.press); if (this.drag && this.drag.moved) this.changed(); this.drag = null; }
+  addVertex(sh, r) { let best = 0, bd = 1e9; sh.pts.forEach((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length], d = segDist(r, a, b); if (d < bd) { bd = d; best = i; } });
+    sh.pts.splice(best + 1, 0, r); this.changed(); }
+  changed() { if (this.opts.change) this.opts.change(); this.draw(); }
+}
+function inside(poly, p) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j];
+  if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])) c = !c; } return c; }
+function segDist(p, a, b) { const vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / (vx * vx + vy * vy || 1)));
+  return Math.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy); }
+
+// 4점으로 바닥(cm) → 화면 비율 변환을 구한다 (격자를 그려 바닥 점이 맞게 짚였는지 보여 주려고)
+function fitH(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) { const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v); }
+  for (let c = 0; c < 8; c++) { let m = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[m][c])) m = r;
+    if (Math.abs(A[m][c]) < 1e-12) return null; [A[c], A[m]] = [A[m], A[c]]; [b[c], b[m]] = [b[m], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; } }
+  const h = b.map((v, i) => v / A[i][i]); return [...h, 1];
+}
+function grid(ctx, stage, cam) {
+  const m = S.marks[cam], w = +$('rw').value, d = +$('rd').value;
+  if (m.length !== 4 || !(w > 0) || !(d > 0)) return;
+  const h = fitH([[0, 0], [w, 0], [0, d], [w, d]], m.map(p => [p[0] / W, p[1] / H])); if (!h) return;
+  const proj = (x, y) => { const k = h[6] * x + h[7] * y + 1; return k > 0.05 ? [(h[0] * x + h[1] * y + h[2]) / k, (h[3] * x + h[4] * y + h[5]) / k] : null; };
+  const line = (a, b, c, e) => { ctx.beginPath(); let pen = false; for (let t = 0; t <= 1.001; t += 0.05) { const q = proj(a + (c - a) * t, b + (e - b) * t);
+    if (!q || Math.abs(q[0]) > 3 || Math.abs(q[1]) > 3) { pen = false; continue; } const p = stage.px(q); pen ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); pen = true; } ctx.stroke(); };
+  const step = 50, n = 6; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(80,200,255,.55)';
+  for (let i = -n; i <= n + Math.ceil(w / step); i++) line(i * step, -n * step, i * step, d + n * step);
+  for (let j = -n; j <= n + Math.ceil(d / step); j++) line(-n * step, j * step, w + n * step, j * step);
+}
+
+// ---------------------------------------------------------------- 2단계: 바닥 점
+const markStage = {};
+CAMS.forEach(cam => {
+  markStage[cam] = new Stage($('c_' + cam), {
+    under: (ctx, st) => { grid(ctx, st, cam);
+      for (const t of ((S.state || {}).things || {})[cam] || []) { const p = st.px([t.x / W, t.y / H]); ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, 7); ctx.strokeStyle = 'rgba(255,255,0,.8)'; ctx.lineWidth = 1.5; ctx.stroke(); } },
+    tap: async r => { const m = S.marks[cam]; if (m.length >= 4 || r[0] < 0 || r[0] > 1 || r[1] < 0 || r[1] > 1) return; m.push([r[0] * W, r[1] * H]);
+      if (m.length === 4) { try { const got = await api('/api/marks', { camera: cam, points: m }); S.marks[cam] = got.points; } catch (e) { $('msg2').innerHTML = `<div class="err">${e.message}</div>`; } }
+      syncMarks(); },
+    change: () => { const sh = markStage[cam].shapes[0]; S.marks[cam] = sh.pts.map(p => [p[0] * W, p[1] * H]); syncMarks(); },
+  });
+});
+function syncMarks() {
+  CAMS.forEach(cam => { const st = markStage[cam]; st.shapes = [{ id: 'm', points: true, color: '#ff3b30', pts: S.marks[cam].map(p => [p[0] / W, p[1] / H]) }]; st.sel = 'm'; st.draw();
+    $('m_' + cam).textContent = S.marks[cam].length < 4 ? `(${S.marks[cam].length}/4 짚음)` : '(4개 짚음)'; });
+  keep();
+}
+document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { S.marks[b.dataset.clear] = []; syncMarks(); });
+document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => { const m = S.marks[b.dataset.turn]; if (m.length === 4) { S.marks[b.dataset.turn] = [m[1], m[3], m[0], m[2]]; syncMarks(); } });
+['rw', 'rd'].forEach(id => $(id).addEventListener('input', () => { CAMS.forEach(c => markStage[c].draw()); zoneStage.draw(); keep(); }));
+
+// ---------------------------------------------------------------- 3단계: 구역
+const zoneStage = new Stage($('c_zone'), {
+  under: (ctx, st) => { if (S.tab === 'angle1') grid(ctx, st, 'angle1'); },
+  select: id => { S.sel = id; renderChips(); },
+  change: () => { pullShapes(); keep(); },
+});
+function shapesOf(tab) {
+  if (!S.zones) return [];
+  if (tab === 'angle1') return S.zones.floor_zones.map((z, i) => ({ id: 'f' + i, name: z.name, color: COLORS[z.type] || COLORS.OTHER, pts: z.polygon, closed: true, free: true }));
+  return S.zones.detail.shelves.map((s, i) => ({ id: 's' + i, name: '선반 상자', color: COLORS.shelfbox, pts: s.quad, closed: true, free: false }))
+    .concat(S.zones.detail.zones.map((z, i) => ({ id: 'l' + i, name: z.name, color: COLORS.lane, pts: z.polygon, closed: true, free: false })));
+}
+function pullShapes() {   // 판에서 끈 결과를 상태로
+  for (const sh of zoneStage.shapes) { const i = +sh.id.slice(1);
+    if (sh.id[0] === 'f') S.zones.floor_zones[i].polygon = sh.pts; else if (sh.id[0] === 's') S.zones.detail.shelves[i].quad = sh.pts; else S.zones.detail.zones[i].polygon = sh.pts; }
+}
+function renderZones(keepView) {
+  zoneStage.shapes = shapesOf(S.tab).map(s => ({ ...s, pts: clone(s.pts) }));
+  if (!zoneStage.shapes.find(s => s.id === S.sel)) S.sel = zoneStage.shapes.length ? zoneStage.shapes[0].id : null;
+  zoneStage.sel = S.sel; if (!keepView) zoneStage.view = [-0.04, -0.04, 1.04, 1.04];
+  if (S.state && S.state.stamp.placed) zoneStage.setImage(`/frame/placed/${S.tab}.jpg?t=${S.state.stamp.placed}`);
+  zoneStage.draw(); renderChips();
+  $('laneTools').style.display = S.tab === 'angle0' ? '' : 'none';
+}
+function renderChips() {
+  $('chips').innerHTML = zoneStage.shapes.map(s => `<span class="chip ${s.id === S.sel ? 'on' : ''}" data-id="${s.id}">${s.name}</span>`).join('');
+  $('chips').querySelectorAll('.chip').forEach(c => c.onclick = () => { S.sel = c.dataset.id; zoneStage.sel = S.sel; zoneStage.draw(); renderChips(); });
+  const lane = S.sel && S.sel[0] === 'l' ? S.zones.detail.zones[+S.sel.slice(1)] : null;
+  $('laneName').value = lane ? lane.name : ''; $('laneName').disabled = !lane; $('bDelLane').disabled = !lane;
+}
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); S.sel = null; renderZones(); });
+$('bZoom').onclick = () => { const sh = zoneStage.shapes.find(s => s.id === S.sel); if (sh) zoneStage.zoomTo(sh.pts); };
+$('bAll').onclick = () => zoneStage.zoomOut();
+$('bReset').onclick = () => { if (S.state && S.state.proposal) { S.zones = clone(S.state.proposal); S.sel = null; renderZones(); keep(); } };
+$('bAddLane').onclick = () => { const L = S.zones.detail.zones, last = L[L.length - 1] || { polygon: S.zones.detail.shelves[0].quad };
+  const xs = last.polygon.map(p => p[0]), dx = L.length ? -(Math.max(...xs) - Math.min(...xs)) : 0;
+  let n = L.length + 1; while (L.some(z => z.name === 'L' + n)) n++;
+  L.push({ name: 'L' + n, type: 'SHELF', polygon: last.polygon.map(p => [p[0] + dx, p[1]]) }); S.sel = 'l' + (L.length - 1); renderZones(true); keep(); };
+$('bDelLane').onclick = () => { if (S.sel && S.sel[0] === 'l') { S.zones.detail.zones.splice(+S.sel.slice(1), 1); S.sel = null; renderZones(true); keep(); } };
+$('laneName').addEventListener('change', () => { if (S.sel && S.sel[0] === 'l') { S.zones.detail.zones[+S.sel.slice(1)].name = $('laneName').value.trim(); renderZones(true); keep(); } });
+
+// ---------------------------------------------------------------- 단계 · 서버
+const STEP_NAMES = ['빈 바닥', '바닥 점', '구역', '시작'];
+function ready(n) {   // n 단계로 넘어가도 되는가
+  if (n >= 3 && !(CAMS.every(c => S.marks[c].length === 4) && +$('rw').value > 0 && +$('rd').value > 0)) return false;
+  if (n >= 2 && !(S.state && (S.state.stamp.empty || S.state.stamp.placed))) return n === 2;
+  if (n >= 4 && !S.saved) return false;
+  return true;
+}
+function go(n) {
+  if (n === 3 && !ready(3)) { $('msg2').innerHTML = '<div class="err">두 화면에서 4개씩 짚고, 가로 · 세로 cm 를 적어야 넘어갑니다.</div>'; return; }
+  if (n === 4 && !S.saved) return;
+  S.step = n;
+  for (let i = 1; i <= 4; i++) $('s' + i).classList.toggle('on', i === n);
+  $('steps').innerHTML = STEP_NAMES.map((t, i) => `<button class="${i + 1 === n ? 'on' : (i + 1 < n ? 'done' : '')}" data-go="${i + 1}">${i + 1}. ${t}</button>`).join('');
+  $('steps').querySelectorAll('button').forEach(b => b.onclick = () => go(+b.dataset.go));
+  if (n === 2) syncMarks();
+  if (n === 3) { if (!S.zones && S.state && S.state.proposal) S.zones = clone(S.state.proposal); renderZones(); $('notes3').innerHTML = ((S.state || {}).notes || []).map(t => `<div class="sub">${t}</div>`).join(''); }
+  if (n === 4) showDone();
+}
+function shots() {
+  const st = S.state; if (!st) return;
+  if (st.stamp.empty) CAMS.forEach(c => $('e_' + c).src = `/frame/empty/${c}.jpg?t=${st.stamp.empty}`);
+  if (st.stamp.placed) CAMS.forEach(c => markStage[c].setImage(`/frame/placed/${c}.jpg?t=${st.stamp.placed}`));
+}
+async function grab(what, busy, button) {
+  $(busy).textContent = '두 카메라에서 장면을 받는 중…'; $(button).disabled = true;
+  try { S.state = await api('/api/grab', { what }); $(busy).textContent = `받음 (${S.state.stamp[what]})`;
+    if (what === 'placed') { S.marks = { angle1: [], angle0: [] }; S.zones = S.state.proposal ? clone(S.state.proposal) : null; S.saved = null; syncMarks(); }
+    shots(); }
+  catch (e) { $(busy).textContent = '못 받음 — ' + e.message; }
+  $(button).disabled = false;
+}
+$('bEmpty').onclick = () => grab('empty', 'busy1', 'bEmpty');
+$('bPlaced').onclick = () => grab('placed', 'busy2', 'bPlaced');
+$('n1').onclick = () => go(2);
+$('n2').onclick = () => go(3);
+$('bSave').onclick = async () => {
+  $('busy3').textContent = '저장하는 중…'; $('msg3').innerHTML = '';
+  try { const r = await api('/api/save', { marks: S.marks, rect: { width: +$('rw').value, depth: +$('rd').value }, floor_zones: S.zones.floor_zones, detail: S.zones.detail });
+    S.last = r; $('busy3').textContent = '';
+    if (!r.ok) { $('msg3').innerHTML = r.errors.map(t => `<div class="err">${t}</div>`).concat(r.warnings.map(t => `<div class="warn">${t}</div>`)).join(''); return; }
+    S.saved = r.name; go(4); }
+  catch (e) { $('busy3').textContent = ''; $('msg3').innerHTML = `<div class="err">${e.message}</div>`; }
+};
+function showDone() {
+  $('doneBanner').textContent = `세팅 끝 — ${S.saved}`;
+  $('msg4').innerHTML = ((S.last || {}).warnings || []).map(t => `<div class="warn">주의: ${t}</div>`).join('');
+  CAMS.forEach(c => $('k_' + c).src = `/check/${c}.jpg?t=${S.saved}`);
+  pollRun();
+}
+function showRun(r) {
+  $('runState').textContent = r.running ? `탐지 중 (${r.started} 시작)` : (r.code === null ? '아직 안 띄움' : `멈춤 (종료 코드 ${r.code})`);
+  $('bStart').disabled = r.running; $('bStop').disabled = !r.running; $('log').textContent = (r.log || []).join('\n');
+}
+async function pollRun() { try { showRun(await api('/api/run')); } catch (e) { /* 서버가 잠깐 안 받음 */ } }
+$('bStart').onclick = async () => { try { showRun(await api('/api/start', {})); } catch (e) { $('runState').textContent = e.message; } };
+$('bStop').onclick = async () => { try { showRun(await api('/api/stop', {})); } catch (e) { $('runState').textContent = e.message; } };
+setInterval(() => { if (S.step === 4) pollRun(); }, 3000);
+
+// 새로 고쳐도 짚은 점 · 고친 구역이 남게 (같은 '놓은 장면'일 때만 되살린다)
+function keep() { try { localStorage.setItem('hawkeye-setup', JSON.stringify({ placed: S.state && S.state.stamp.placed, marks: S.marks, zones: S.zones, rw: $('rw').value, rd: $('rd').value })); } catch (e) { /* 저장 못 해도 그대로 쓴다 */ } }
+function restore() { try { const k = JSON.parse(localStorage.getItem('hawkeye-setup') || 'null');
+  if (k && S.state && k.placed && k.placed === S.state.stamp.placed) { S.marks = k.marks || S.marks; S.zones = k.zones || S.zones; $('rw').value = k.rw || ''; $('rd').value = k.rd || ''; } } catch (e) { /* 없으면 처음부터 */ } }
+
+(async function start() {
+  try { S.state = await api('/api/state'); } catch (e) { $('head').textContent = '서버에 못 닿음 — ' + e.message; return; }
+  [W, H] = S.state.size; S.saved = S.state.saved;
+  $('head').textContent = `${S.state.shoot}차 촬영의 구역을 처음 그림으로 씁니다 · 카메라 2대`;
+  if (S.state.proposal) S.zones = clone(S.state.proposal);
+  restore(); shots(); syncMarks();
+  go(S.saved ? 4 : (S.state.stamp.placed ? 2 : 1));
+})();
+</script>
+</body>
+</html>

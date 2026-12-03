@@ -34,6 +34,10 @@
 한계: 맞추기는 카메라가 제자리에서 돌아간 것만 되돌린다 (live_align 과 같다). **다른 자리로 옮긴 카메라도 맞추기를 통과할 수 있다**
 (3차 기준 + 4차 영상: 일치 153/479 · 1043/1417 — 맞는 자리와 겹쳐 일치 수 · 비율로 못 가른다). 막는 것은 바닥 표시 검산과 확인 그림이다. count_source · top_merge 같은 '자리에 맞춘 값'은
 그 회차의 값을 그대로 쓴다 — 첫 장면으로는 못 정한다 (정상 영상 여러 편으로 고르는 값).
+
+매장에서 하는 세팅 (후속 91) 은 다른 길이다 — scripts/live_setup_serve.py 의 화면에서 사람이 바닥에 놓은 4개를 짚고 구역을 그날 화면 위에서 맞춘다.
+cm 는 그날 놓은 4개가 정하고 구역은 그날 화면 위에 둔다 (표시가 그 회차 자리가 아니어도 된다). 이 파일 아래쪽 '매장에서 놓은 것으로 기준 잡기'.
+두 길 모두 같은 꼴의 폴더(outputs/live_setup/<이름>/)를 남기고 live_run.py --setup 이 읽는다.
 """
 
 from __future__ import annotations
@@ -432,6 +436,289 @@ def run(shoot: int, sources: dict, name: str | None = None, seconds: float = 2.0
     report(f"기준을 잡았다: {folder}")
     report(f"  확인 그림 check_angle1.jpg · check_angle0.jpg — 격자 · 구역이 바닥 · 선반 자리에 놓였는지 보고 시작한다.")
     report(f"  실행: python scripts/live_run.py --setup latest --camera angle1=… --camera angle0=…")
+    return folder
+
+
+# ====================================================================== 매장에서 놓은 것으로 기준 잡기 (후속 91)
+#
+# 매장에서 하는 세팅 (scripts/live_setup_serve.py 의 화면이 부른다):
+#   빈 바닥을 찍는다 → 바닥에 물건 4개를 네모로 놓는다 → 두 화면에서 그 4개를 짚는다 (가로 · 세로 cm 를 적는다)
+#   → 그날의 화면 위에서 바닥 구역 · 선반 · 레인을 맞춘다 → 저장.
+# 규칙: **cm 는 놓은 4개가 정하고, 구역은 그날의 화면 위에 둔다.** 지난 회차의 구역은 처음 그림(제안)일 뿐이다.
+#   까닭 (잰 것, docs/multiview-progress.md 후속 91): 표시를 지난 자리에 눈으로 놓아 5cm 어긋나면, cm 로 적어 둔 구역이 화면에서
+#   밀려 4차 42편 가운데 16편의 판정이 바뀐 경우가 있었다 (3번 가운데 1번). 구역을 화면 위에 두면 표시가 어긋나도 구역은 안 밀린다.
+
+VIEW_MARGIN = 0.1
+"""제안 구역을 화면 밖으로 이만큼(화면 비율)까지만 남긴다 — 화면 밖 멀리 있는 꼭짓점은 화면에서 못 끈다."""
+BAND_CM = 100.0
+"""선반 앞 띠의 길이 — 3 · 4 · 5차의 띠(-10 ~ 90cm)와 같은 길이. 띠는 먼 쪽 표시(P1 · P2)의 줄에서 시작한다."""
+THING_REACH_PX = 40.0
+"""짚은 자리에서 이 안에 '달라진 덩어리'가 있으면 그 가운데로 붙인다."""
+
+
+def rect_floor(width_cm: float, depth_cm: float) -> list[list[float]]:
+    """놓은 4개가 이루는 네모의 바닥 cm (P1~P4). 번호는 지금까지의 바닥 표시와 같다 — 매장 카메라에서 볼 때
+    P1 먼 쪽 오른쪽 · P2 먼 쪽 왼쪽 · P3 가까운 쪽 오른쪽 · P4 가까운 쪽 왼쪽. 가로 = P1–P2, 세로 = P1–P3."""
+    w, d = float(width_cm), float(depth_cm)
+    if not (w > 0 and d > 0):
+        raise ValueError("네모의 가로 · 세로는 0보다 커야 한다")
+    return [[0.0, 0.0], [w, 0.0], [0.0, d], [w, d]]
+
+
+def order_marks(camera: str, points) -> list[tuple[float, float]]:
+    """짚은 네 점에 P1~P4 번호를 붙인다 — 카메라를 지난 촬영과 비슷한 자리에 놓았을 때의 규칙 (3 · 4 · 5차 표시가 모두 이 꼴).
+    매장 카메라: 위(먼) 두 개 가운데 오른쪽 P1 · 왼쪽 P2, 아래(가까운) 두 개 가운데 오른쪽 P3 · 왼쪽 P4.
+    진열대 카메라: 왼쪽 두 개 가운데 위 P1 · 아래 P2, 오른쪽 두 개 가운데 위 P3 · 아래 P4."""
+    pts = [(float(x), float(y)) for x, y in points]
+    if len(pts) != 4:
+        raise ValueError("바닥 점은 4개")
+    if camera == "angle1":
+        rows = sorted(pts, key=lambda p: p[1])
+        far, near = sorted(rows[:2], key=lambda p: -p[0]), sorted(rows[2:], key=lambda p: -p[0])
+        return [far[0], far[1], near[0], near[1]]
+    cols = sorted(pts, key=lambda p: p[0])
+    left, right = sorted(cols[:2], key=lambda p: p[1]), sorted(cols[2:], key=lambda p: p[1])
+    return [left[0], left[1], right[0], right[1]]
+
+
+def _turn(points) -> float:
+    """P1→P2→P4→P3 로 돈 넓이 (부호가 도는 방향)."""
+    ring = [points[0], points[1], points[3], points[2]]
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) / 2.0
+
+
+def _convex(points) -> bool:
+    """P1→P2→P4→P3 가 볼록한 네모인가 (번호가 엇갈리면 나비 꼴이 되어 아니다)."""
+    ring = [points[0], points[1], points[3], points[2]]
+    turns = []
+    for i in range(4):
+        a, b, c = ring[i], ring[(i + 1) % 4], ring[(i + 2) % 4]
+        turns.append((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]))
+    return all(v > 0 for v in turns) or all(v < 0 for v in turns)
+
+
+def things_changed(before: np.ndarray, after: np.ndarray, thresh: int = 28, min_area: int = 60,
+                   max_area: int = 20000) -> list[dict]:
+    """빈 바닥 장면(before)과 물건을 놓은 장면(after)에서 달라진 덩어리 [{x, y, area}] — after 화면 픽셀, 큰 것부터.
+    짚은 자리를 물건 가운데로 붙이는 데만 쓴다 (스스로 4개를 고르지는 않는다 — 멀리 있는 작은 것은 안 잡힌다, 후속 91)."""
+    before, after = live_align.to_size(before), live_align.to_size(after)
+    got, _, _ = live_align.align(after, before, [(SIZE[0] / 2, SIZE[1] / 2)])
+    h = got.h if got is not None else np.eye(3)
+    warped = cv2.warpPerspective(before, h, SIZE)
+    valid = cv2.warpPerspective(np.full(before.shape[:2], 255, np.uint8), h, SIZE)
+    diff = cv2.absdiff(cv2.GaussianBlur(after, (5, 5), 0), cv2.GaussianBlur(warped, (5, 5), 0)).max(axis=2)
+    diff[valid < 255] = 0
+    mask = cv2.morphologyEx((diff > thresh).astype(np.uint8) * 255, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    n, _, stats, cent = cv2.connectedComponentsWithStats(mask)
+    out = [{"x": round(float(cent[i][0]), 1), "y": round(float(cent[i][1]), 1), "area": int(stats[i, cv2.CC_STAT_AREA])}
+           for i in range(1, n) if min_area <= stats[i, cv2.CC_STAT_AREA] <= max_area]
+    return sorted(out, key=lambda t: -t["area"])
+
+
+def snap(point, things: list[dict], reach: float = THING_REACH_PX) -> tuple[float, float]:
+    """짚은 자리에서 reach 안에 달라진 덩어리가 있으면 가장 가까운 것의 가운데로. 없으면 그대로."""
+    near = [(float(np.hypot(t["x"] - point[0], t["y"] - point[1])), t) for t in things]
+    near = [(d, t) for d, t in near if d <= reach]
+    if not near:
+        return float(point[0]), float(point[1])
+    t = min(near, key=lambda v: v[0])[1]
+    return float(t["x"]), float(t["y"])
+
+
+def _cut(poly: list, f) -> list:
+    """다각형을 f(p) >= 0 인 쪽으로 자른다 (f 는 일차식)."""
+    out = []
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        fa, fb = f(a), f(b)
+        if fa >= 0:
+            out.append(a)
+        if (fa >= 0) != (fb >= 0):
+            t = fa / (fa - fb)
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    return out
+
+
+def zone_on_screen(fm, polygon, margin: float = VIEW_MARGIN) -> list[tuple[float, float]]:
+    """바닥 구역(cm)을 화면 다각형(화면 비율)으로 — 지평선 너머와 화면 밖 margin 넘는 곳은 잘라 낸다.
+    직선은 직선으로 옮겨지므로, 잘린 안쪽에서는 '발이 구역 안인가'가 cm 구역과 같다."""
+    hinv, (sign, wmin) = fm._h_inv, fm._side_floor
+    poly = _cut([(float(x), float(y)) for x, y in polygon],
+                lambda p: sign * (hinv[2, 0] * p[0] + hinv[2, 1] * p[1] + hinv[2, 2]) - 0.25 * wmin)
+    img = [fm.to_image(*p) for p in poly]
+    for f in (lambda p: p[0] + margin, lambda p: 1 + margin - p[0], lambda p: p[1] + margin, lambda p: 1 + margin - p[1]):
+        img = _cut(img, f)
+    out: list[tuple[float, float]] = []
+    for p in img:
+        if not out or np.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) > 1e-4:
+            out.append((float(p[0]), float(p[1])))
+    if len(out) > 1 and np.hypot(out[0][0] - out[-1][0], out[0][1] - out[-1][1]) <= 1e-4:
+        out.pop()
+    return out if len(out) >= 3 else []
+
+
+def _floor_map(camera: str, marks, floor_cm):
+    from src.zones.floor import FloorMap
+
+    return FloorMap(camera, [tuple(p) for p in _norm(marks)], [tuple(map(float, p)) for p in floor_cm])
+
+
+def propose(base_dir: Path, hs: dict | None = None) -> dict:
+    """그 회차의 구역을 그날 화면 위의 처음 그림으로 — {floor_zones: 화면 다각형, detail: 선반 네 모서리 · 레인}.
+    hs[카메라] = 그날 화면 → 그 회차 기준 화면 (맞추기). None 이면 같은 화면 비율 자리에 그대로 둔다 (사람이 끌어 맞춘다)."""
+    import shoot3_eval as E
+    from src.zones.floor import FloorMap
+
+    hs = hs or {}
+    load = lambda p: yaml.safe_load(Path(p).read_text(encoding="utf-8"))
+    move = lambda pts, cam: [[round(float(x), 5), round(float(y), 5)] for x, y in
+                             (E._to_clip(pts, hs[cam], SIZE) if hs.get(cam) is not None else pts)]
+    floor, detail = load(Path(base_dir) / "floor.yaml"), load(Path(base_dir) / "angle0.yaml")
+    cal = floor["calibration"]
+    fm = FloorMap("angle1", [tuple(p) for p in cal["image"]], [tuple(p) for p in cal["floor"]])
+    zones = []
+    for z in floor.get("zones") or []:
+        poly = zone_on_screen(fm, z["polygon"])
+        if poly:
+            zones.append({"name": z["name"], "type": z["type"], "polygon": move(poly, "angle1")})
+    shelves = [{"name": s["name"], "zone": s.get("zone", s["name"]),
+                "quad": move(s.get("quad") or E._rect_points(s["box"]), "angle0")} for s in detail.get("shelves") or []]
+    lanes = [{"name": z["name"], "type": z.get("type", "SHELF"), "polygon": move(z["polygon"], "angle0")}
+             for z in detail.get("zones") or []]
+    return {"floor_zones": zones, "detail": {"shelves": shelves, "zones": lanes},
+            "moved": {cam: hs.get(cam) is not None for cam in CAMERAS}}
+
+
+def geo_band_map(floor: dict, floor0: dict, step_cm: float = 5.0) -> tuple[float, float, int]:
+    """band_map(진열대 카메라 사람 위치 x → 띠 위치)을 영상 없이 기하로 구한다 → (a, b, 표본 수).
+    선반 앞 · 계산대 구역 안의 바닥 격자점을 진열대 카메라 화면에 옮겨, 화면 x 와 띠 위치의 직선을 맞춘다.
+    (정상 영상으로 맞춘 값과 다르지만 3 · 4차 판정은 한 편도 안 바뀌었다 — 두 화면 짝은 바닥 위 거리로 맺고 띠는 예비다, 후속 91.)"""
+    cal0 = floor0["calibration"]
+    f0 = _floor_map("angle0", [(x * SIZE[0], y * SIZE[1]) for x, y in cal0["image"]], cal0["floor"])
+    start, end = float(floor["band"]["start"]), float(floor["band"]["end"])
+    xs, bands = [], []
+    for z in floor.get("zones") or []:
+        if z.get("type") not in ("SHELF", "CHECKOUT"):
+            continue
+        poly = np.float32(z["polygon"])
+        (x0, y0), (x1, y1) = poly.min(axis=0), poly.max(axis=0)
+        for fx in np.arange(x0, x1 + 1e-6, step_cm):
+            for fy in np.arange(y0, y1 + 1e-6, step_cm):
+                if cv2.pointPolygonTest(poly, (float(fx), float(fy)), False) < 0 or not f0.image_side_ok(float(fx), float(fy)):
+                    continue
+                u, v = f0.to_image(float(fx), float(fy))
+                if 0 <= u <= 1 and 0 <= v <= 1:
+                    xs.append(u)
+                    bands.append((fy - start) / (end - start))
+    if len(xs) < 10 or float(np.ptp(xs)) < 0.05:
+        return 1.0, 0.0, len(xs)
+    a, b = np.polyfit(xs, bands, 1)
+    return float(a), float(b), len(xs)
+
+
+def check_day(marks: dict, floor_cm, floor_zones: list, detail: dict, inside=("shelf", "counter", "aisle"),
+              shelf_zone: str = "shelf") -> tuple[list[str], list[str]]:
+    """매장에서 잡은 기준을 저장하기 전에 본다 → (못 쓰는 까닭, 주의)."""
+    errors, warns = [], []
+    for cam in CAMERAS:
+        pts = marks.get(cam) or []
+        if len(pts) != 4:
+            errors.append(f"{cam}: 바닥 점 4개를 짚어야 한다 (지금 {len(pts)}개)")
+            continue
+        if not _convex(pts) or abs(_turn(pts)) < 400.0:
+            errors.append(f"{cam}: 바닥 점 4개가 네모를 이루지 않는다 (한 줄에 놓였거나 번호가 엇갈렸다)")
+        elif abs(_turn(pts)) < 0.004 * SIZE[0] * SIZE[1]:
+            warns.append(f"{cam}: 바닥 점이 좁게 놓였다 (화면의 {abs(_turn(pts)) / (SIZE[0] * SIZE[1]):.1%}) — 넓게 놓을수록 먼 곳의 cm 가 맞는다")
+    if not errors and _turn(marks["angle1"]) * _turn(marks["angle0"]) < 0:
+        errors.append("두 화면의 번호가 서로 다른 물건을 가리킨다 (도는 방향이 반대) — 같은 물건이 같은 번호가 되게 다시 짚는다")
+    if len(floor_cm or []) != 4:
+        errors.append("바닥 점 4개의 cm 가 없다 (네모의 가로 · 세로)")
+    if errors:
+        return errors, warns
+    fm = _floor_map("angle1", marks["angle1"], floor_cm)
+    names = [z.get("name") for z in floor_zones]
+    for need in dict.fromkeys((*inside, shelf_zone)):
+        if need not in names:
+            errors.append(f"바닥 구역 '{need}' 가 없다 — 없으면 손님이 한 명도 안 생긴다")
+    if not any(z.get("type") == "EXIT" for z in floor_zones):
+        errors.append("나가는 문 구역(EXIT)이 없다")
+    for z in floor_zones:
+        if len(z.get("polygon") or []) < 3:
+            errors.append(f"바닥 구역 {z.get('name')}: 꼭짓점이 3개보다 적다")
+        elif not all(fm.on_floor_side(float(x), float(y)) for x, y in z["polygon"]):
+            errors.append(f"바닥 구역 {z.get('name')}: 꼭짓점이 바닥 밖(지평선 위)에 있다 — 바닥 쪽으로 내린다")
+    shelves, lanes = detail.get("shelves") or [], detail.get("zones") or []
+    if len(shelves) != 1 or len(shelves[0].get("quad") or []) != 4:
+        errors.append("진열대 카메라: 선반 상자(네 모서리)가 하나 있어야 한다")
+    if not lanes:
+        errors.append("진열대 카메라: 레인 구역이 하나도 없다")
+    seen = [z.get("name") for z in lanes]
+    if len(set(seen)) != len(seen) or not all(seen):
+        errors.append("진열대 카메라: 레인 이름이 비었거나 겹친다")
+    for z in lanes:
+        if len(z.get("polygon") or []) < 3:
+            errors.append(f"레인 {z.get('name')}: 꼭짓점이 3개보다 적다")
+        elif not errors and shelves:
+            cx, cy = np.float32(z["polygon"]).mean(axis=0)
+            if cv2.pointPolygonTest(np.float32(shelves[0]["quad"]), (float(cx), float(cy)), False) < 0:
+                warns.append(f"레인 {z['name']}: 선반 상자 밖에 있다")
+    return errors, warns
+
+
+def day_zones(out_dir: Path, marks: dict, floor_cm, floor_zones: list, detail: dict, note: str = "") -> Path:
+    """매장에서 잡은 기준으로 그날의 구역 폴더를 쓴다 (기본 구역 폴더와 같은 꼴 — 실행할 때 영상마다 맞추기의 바탕).
+    marks[카메라] = 짚은 4점 (그날 화면 픽셀, P1~P4), floor_cm = 그 4점의 바닥 cm, floor_zones = 매장 카메라 화면 다각형(화면 비율),
+    detail = {shelves: [{name, zone, quad}], zones: [{name, type, polygon}]} (진열대 카메라 화면 비율)."""
+    import shoot3_eval as E
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dump = lambda p, d: Path(p).write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    stamp = "매장에서 잡은 기준 (scripts/live_setup_serve.py, 후속 91) — cm 는 그날 놓은 4개가 정하고 구역은 그날 화면 위에서 맞췄다. " + note
+    cm = [[round(float(x), 1), round(float(y), 1)] for x, y in floor_cm]
+    fm = _floor_map("angle1", marks["angle1"], cm)
+    far = min(cm[0][1], cm[1][1])
+    floor = {
+        "camera": "angle1", "note": stamp, "band": {"start": round(far, 1), "end": round(far + BAND_CM, 1)},
+        "calibration": {"image": _norm(marks["angle1"]), "floor": cm},
+        "zones": [{"name": z["name"], "type": z["type"],
+                   "polygon": [[round(v, 1) for v in fm.to_floor(float(x), float(y))] for x, y in z["polygon"]]} for z in floor_zones],
+        "ignore_image": []}
+    dump(out_dir / "floor.yaml", floor)
+    floor0 = {"camera": "angle0", "note": stamp, "calibration": {"image": _norm(marks["angle0"]), "floor": cm}, "zones": []}
+    dump(out_dir / "floor_angle0.yaml", floor0)
+    shelves = []
+    for s in detail["shelves"]:
+        quad = [[round(float(x), 6), round(float(y), 6)] for x, y in s["quad"]]
+        shelves.append({"name": s["name"], "box": E._box(np.float32(quad)), "quad": quad, "zone": s.get("zone", s["name"])})
+    lanes = [{"name": z["name"], "type": z.get("type", "SHELF"),
+              "polygon": [[round(float(x), 5), round(float(y), 5)] for x, y in z["polygon"]]} for z in detail["zones"]]
+    dump(out_dir / "angle0.yaml", {"note": stamp, "reference": "live_setup", "normalized": True, "shelves": shelves, "zones": lanes})
+    a, b, n = geo_band_map(floor, floor0)
+    dump(out_dir / "band_map.yaml", {"band_map": [round(a, 4), round(b, 4)],
+                                     "note": f"기하로 구함 (scripts/live_setup.py geo_band_map, 표본 {n}) — 입력 x = 그날의 기준 화면 좌표"})
+    return out_dir
+
+
+def save_day(folder: Path, shoot: int, frames: dict, marks: dict, floor_cm, zones: Path, sources: dict | None = None,
+             info: dict | None = None, home: Path | None = None) -> Path:
+    """매장에서 잡은 기준을 scripts/live_run.py --setup 이 읽는 꼴로 남긴다 (기준 화면 · 구역 · 확인 그림 · setup.json)."""
+    folder, home = Path(folder), Path(home or HOME)
+    folder.mkdir(parents=True, exist_ok=True)
+    cams = {}
+    for cam in CAMERAS:
+        live_align.write_image(folder / f"{cam}.png", live_align.to_size(frames[cam]))
+        cams[cam] = {"floor_from": "things", "checked": False, "marks": [[round(float(x), 2), round(float(y), 2)] for x, y in marks[cam]],
+                     "found": None, "gap_px": None, "aligned": bool((info or {}).get("moved", {}).get(cam)), "moved_px": None,
+                     "inliers": 0, "matches": 0, "point_h": [float(v) for v in np.eye(3).ravel()],
+                     "notes": ["바닥은 그날 놓은 4개로 잡음"], "source": str((sources or {}).get(cam, ""))}
+    data = {"shoot": shoot, "made": time.strftime("%Y-%m-%d %H:%M:%S"), "zones": str(Path(zones).relative_to(folder)),
+            "own_floor": True, "floor_cm": [[float(x), float(y)] for x, y in floor_cm], "cameras": cams}
+    (folder / "setup.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    for cam, img in check_images(zones, frames).items():
+        live_align.write_image(folder / f"check_{cam}.jpg", img)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "latest.txt").write_text(folder.name if folder.parent == home else str(folder), encoding="utf-8")
     return folder
 
 
