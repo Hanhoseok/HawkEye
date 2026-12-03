@@ -147,7 +147,7 @@ def main() -> int:
         cfg.detector.device = args.device
         cfg.tracker.reid.device = args.device
     lanes = tuple(x.strip() for x in args.sensor_lanes.split(",") if x.strip()) or None
-    dual_eval.live_inputs(cfg, bool(args.sensor_dir), bool(args.payment_dir), lanes)
+    lanes = dual_eval.live_inputs(cfg, bool(args.sensor_dir), bool(args.payment_dir), lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
     missing = dual_eval.missing_model(cfg)
     if missing is not None:
         raise SystemExit(f"상품 모델 파일이 없다: {missing} (저장소에 없는 파일 — experiments/tracking 아래 그 경로에 올린다)")

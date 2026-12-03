@@ -280,11 +280,13 @@ def use_product_records(cfg: AppConfig) -> None:
     cfg.fusion.handover = True   # 손님끼리 건넨 것을 장부에 넣는다 (후속 70) — 든 손님이 경보, 건넨 손님은 확인 필요
 
 
-def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> None:
+def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> tuple[str, ...] | None:
     """실시간 경로(live_sim · live_run)의 센서 · 결제 설정 — judge_pair 가 --sensor · --payments 로 하는 것과 같게 (후속 87).
     센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다.
     lanes 가 None 이면 judge_pair 처럼 그 회차의 믿는 레인 (shoots.Shoot.sensor_lanes) — 못 믿는 레인까지 넣으면 fusion.sensor_other_agree 가
-    그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다 (후속 89)."""
+    그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다 (후속 89).
+    **쓴 레인을 돌려준다 — 센서 입력(LiveSensorFeed)에도 이 값을 넘겨야 한다.** 판정 설정에서 뺀 레인의 기록이 입력으로 들어오면
+    그 종류는 카메라 개수에 센서 개수가 더해져 두 번 세어진다 (Codex 코드 리뷰 R1)."""
     if lanes is None and SHOOT in shoots.SHOOTS:
         lanes = shoots.get(SHOOT).sensor_lanes
     cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
@@ -295,6 +297,7 @@ def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, 
             for key in ("share_surplus_payments", "partial_payment_alert"):
                 if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
                     setattr(cfg.risk, key, True)
+    return lanes
 
 
 def missing_model(cfg: AppConfig) -> Path | None:

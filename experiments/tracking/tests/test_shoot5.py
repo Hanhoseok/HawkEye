@@ -84,18 +84,33 @@ def test_shoot5_lanes_sit_inside_the_tray_and_do_not_overlap_sideways():
 
 def test_live_inputs_use_the_shoots_trusted_lanes_when_none_given():
     """실시간 경로도 레인을 안 주면 그 회차의 믿는 레인만 쓴다 — judge_pair 와 같게 (후속 89). 못 믿는 4차 L3 이 끼면
-    fusion.sensor_other_agree 가 그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다."""
+    fusion.sensor_other_agree 가 그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다.
+    돌려준 레인으로 센서 입력도 거른다 — 판정 설정에서 뺀 레인의 기록이 들어오면 그 종류를 카메라와 센서가 두 번 센다 (Codex 코드 리뷰 R1)."""
+    from datetime import datetime, timezone
     from types import SimpleNamespace
 
-    def kinds(shoot, sensor=True, lanes=None):
+    from src.inputs.live_feeds import sensor_event
+
+    def setup(shoot, sensor=True, lanes=None):
         cfg = SimpleNamespace(fusion=SimpleNamespace(sensor_kinds=dict(shoots.LANE_KIND)), risk=SimpleNamespace())
         DE.set_profile(shoot)
-        DE.live_inputs(cfg, sensor, False, lanes)
-        return set(cfg.fusion.sensor_kinds)
+        return DE.live_inputs(cfg, sensor, False, lanes), set(cfg.fusion.sensor_kinds)
+
+    def fed(used):
+        """세 레인의 꺼냄 기록 가운데 센서 입력을 지나는 레인."""
+        at = datetime(2026, 12, 2, 16, 0, 0, tzinfo=timezone.utc)
+        rows = [{"sent": at.timestamp(), "data": {"message_type": "EVENT", "event": "REMOVE", "lane_id": n, "previous_count": 2,
+                                                  "current_count": 1, "pc_time": at.isoformat()}} for n in (1, 2, 3)]
+        return {e.slot for e in (sensor_event(r, at.timestamp() - 5.0, lanes=used) for r in rows) if e is not None}
 
     try:
-        assert kinds(4) == {"L1", "L2"} and kinds(5) == {"L1", "L2", "L3"}
-        assert kinds(4, lanes=("L1", "L2", "L3")) == {"L1", "L2", "L3"}   # 준 레인은 그대로
-        assert kinds(5, sensor=False) == set()                            # 센서를 안 쓰면 비운다
+        used, kinds = setup(4)
+        assert used == ("L1", "L2") and kinds == {"L1", "L2"} and fed(used) == kinds      # 4차 L3 기록은 입력에서도 빠진다
+        used, kinds = setup(5)
+        assert used == ("L1", "L2", "L3") and kinds == fed(used) == {"L1", "L2", "L3"}
+        used, kinds = setup(4, lanes=("L1", "L2", "L3"))
+        assert used == ("L1", "L2", "L3") and kinds == fed(used) == {"L1", "L2", "L3"}    # 준 레인은 그대로
+        used, kinds = setup(5, sensor=False)
+        assert kinds == set()                                                               # 센서를 안 쓰면 비운다
     finally:
         DE.set_profile(2)

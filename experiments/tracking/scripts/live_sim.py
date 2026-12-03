@@ -241,7 +241,7 @@ def main() -> int:
         if args.device:
             cfg.detector.device = args.device
             cfg.tracker.reid.device = args.device
-        dual_eval.live_inputs(cfg, args.logs, args.logs, lanes)
+        used_lanes = dual_eval.live_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
         skip = {"angle1": max(0.0, offset), "angle0": max(0.0, -offset)}
         times = {}
         if args.shoot >= 3:
@@ -260,7 +260,7 @@ def main() -> int:
         if not args.files:
             multicam.MultiCameraPipeline._source = live_source
         fake = FakeLogs(out_root / pair / "server_logs", pair, skip) if args.logs else None
-        sensor_feed = LiveSensorFeed(JsonlTail(fake.sensor_path), 0.0, lanes) if fake else None
+        sensor_feed = LiveSensorFeed(JsonlTail(fake.sensor_path), 0.0, used_lanes) if fake else None
         payment_feed = LivePaymentFeed(JsonlTail(fake.payment_path), 0.0) if fake else None
         pipe = multicam.build_multicam(cfg, out_root / pair, build_detector=build_detector, build_tracker=build_tracker,
                                        build_embedder=build_embedder, build_item_detector=build_item_detector,
