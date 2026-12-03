@@ -5624,7 +5624,7 @@ python scripts/live_run.py --setup latest \
 7. 제안 구역은 화면 밖 10% 까지만 남긴다 (화면 밖 멀리는 화면에서 못 끈다). 화면에 안 보이는 곳의 구역이라 판정은 안 바뀌었다 (위 ② 첫 줄).
 8. 띠는 "먼 쪽 표시(P1 · P2)의 줄에서 100cm" 로 둔다 — 먼 쪽 표시를 지난 촬영처럼 계산대 먼 끝 줄에 놓았을 때의 관습이다. 띠는 예비라 판정은 안 바뀌었으나 다른 곳에 놓은 경우는 재지 못함.
 9. `count_source` · `top_merge` · 판정 수치 파일은 고른 회차(`--shoot`)의 값을 그대로 쓴다 — 카메라 자리에 맞춘 값이라 그날 화면으로는 못 정한다.
-10. 세팅 화면에는 로그인이 없다. 기본은 그 컴퓨터에서만 열리고, 폰에서 열려면 `--host 0.0.0.0` — 팀 Tailscale 같은 닫힌 망에서만 쓴다.
+10. 세팅 화면에는 로그인이 없다. 기본은 그 컴퓨터에서만 열리고, 폰에서 열려면 `--host <서버의 Tailscale IP>` — 팀 서버의 RTSP · 경보 서버와 같이 Tailscale 주소에만 연다 (`0.0.0.0` 은 쓰지 않는다).
 11. "세팅 끝"은 이 화면에만 뜬다. 팀원의 관리자 앱(안드로이드)으로는 안 간다 — 앱에서 이 화면을 여는 것은 앱 쪽 일이다.
 12. 세팅 뒤에 카메라가 움직이면: 실행 시작 때 첫 장면을 그날의 기준 화면에 맞추고, 60초마다 움직임을 알린다 (후속 88 · 90 그대로). 크게 옮기면 세팅을 다시 한다.
 13. 5차 바탕(`--shoot 5`)은 이 노트북에 기준 화면이 없어 '처음 그림을 그대로 둠' 길로만 된다. 5차 기록으로 다시 판정도 못 했다.
@@ -5633,7 +5633,7 @@ python scripts/live_run.py --setup latest \
 
 ```
 cd experiments/tracking
-python scripts/live_setup_serve.py --shoot 4 --host 0.0.0.0 \
+python scripts/live_setup_serve.py --shoot 4 --host 100.118.214.101 \
     --camera angle1=rtsp://100.118.214.101:8554/cam1 --camera angle0=rtsp://100.118.214.101:8554/cam2 \
     --run-args "--device cuda:0 --alert-server http://100.118.214.101:8000 --sensor-dir ~/shelf_relay --payment-dir ~/payment_relay"
 # → 폰 · 노트북 브라우저로 http://100.118.214.101:8780/ 을 열고 화면이 시키는 대로 한다

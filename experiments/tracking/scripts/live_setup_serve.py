@@ -2,7 +2,7 @@
 
     python scripts/live_setup_serve.py --shoot 4 \
         --camera angle1=<매장 카메라> --camera angle0=<진열대 카메라> \
-        [--host 0.0.0.0] [--port 8780] [--run-args "--device cuda:0 --alert-server http://… --sensor-dir … --payment-dir …"]
+        [--host <이 컴퓨터의 Tailscale IP>] [--port 8780] [--run-args "--device cuda:0 --alert-server http://… --sensor-dir … --payment-dir …"]
     → 폰 · 노트북 브라우저로 http://<이 컴퓨터>:8780/ 을 연다
 
 화면이 이끄는 순서 (scripts/live_setup.html)
@@ -12,7 +12,8 @@
   4. 저장 → 세팅 끝 → 탐지 시작   outputs/live_setup/<이름>/ 에 남기고 scripts/live_run.py --setup <이름> 을 띄운다.
 
 규칙: cm 는 그날 놓은 4개가 정하고, 구역은 그날의 화면 위에 둔다 (scripts/live_setup.py 의 '매장에서 놓은 것으로 기준 잡기').
-기본은 이 컴퓨터(127.0.0.1)에서만 열린다. 폰에서 열려면 --host 0.0.0.0 — 로그인이 없으니 팀 Tailscale 같은 닫힌 망에서만 쓴다.
+기본은 이 컴퓨터(127.0.0.1)에서만 열린다. 폰에서 열려면 --host 에 이 컴퓨터의 Tailscale IP 를 준다 — 로그인이 없으니 닫힌 망의 주소에만 연다
+(팀 서버의 RTSP · 경보 서버도 Tailscale IP 에만 연다, experiments/app-pos/relay/README.md). 0.0.0.0 은 모든 망에 열리니 쓰지 않는다.
 화면이 시킬 수 있는 일은 '장면 받기 · 기준 저장 · live_run 띄우기/멈추기'뿐이고, live_run 의 인자는 이 명령줄(--run-args)에서만 정한다.
 """
 
@@ -268,7 +269,7 @@ def main() -> int:
                     help="angle1=<매장 카메라> · angle0=<진열대 카메라> (rtsp 주소, USB 번호, 영상 파일). 둘 다 준다")
     ap.add_argument("--shoot", type=int, choices=sorted(shoots.SHOOTS), default=4,
                     help="처음 그림(구역)과 판정 기준을 가져올 촬영 회차 (기본 4)")
-    ap.add_argument("--host", default="127.0.0.1", help="열 주소 (기본 이 컴퓨터만. 폰에서 열려면 0.0.0.0 — 닫힌 망에서만)")
+    ap.add_argument("--host", default="127.0.0.1", help="열 주소 (기본 이 컴퓨터만. 폰에서 열려면 이 컴퓨터의 Tailscale IP — 0.0.0.0 은 모든 망에 열리니 쓰지 않는다)")
     ap.add_argument("--port", type=int, default=8780)
     ap.add_argument("--seconds", type=float, default=2.0, help="가운데값 장면을 만들 시간 (기본 2초)")
     ap.add_argument("--reference", metavar="폴더", help="그 회차의 기준 화면 폴더 (<카메라>.png). 없으면 처음 그림을 맞추지 않고 그대로 둔다")
