@@ -228,3 +228,28 @@ def test_wizard_from_grab_to_start(wizard, tmp_path):
     assert call(wizard, "POST", "/api/start", {})[0] == 400         # 두 번 띄우지 않는다
     assert call(wizard, "POST", "/api/stop", {})[1]["running"] is False
     assert call(wizard, "GET", "/api/nothing")[0] == 404
+
+
+def test_server_keeps_the_connection(wizard):
+    """응답마다 연결을 끊지 않는다 — 끊으면 안드로이드 웹뷰가 길이가 안 맞는다며 화면을 안 연다 (후속 92)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), live_setup_serve.make_handler(wizard))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        for path in ("/", "/api/state", "/api/nothing"):          # 한 연결로 세 번
+            conn.request("GET", path)
+            r = conn.getresponse()
+            data = r.read()
+            assert r.version == 11 and not r.will_close
+            assert int(r.getheader("Content-Length")) == len(data) > 0
+        conn.request("POST", "/api/marks", body=b"{}", headers={"Content-Type": "application/json"})
+        r = conn.getresponse()
+        assert r.status == 400 and int(r.getheader("Content-Length")) == len(r.read())
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

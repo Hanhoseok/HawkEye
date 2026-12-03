@@ -71,7 +71,7 @@ private const val TAB_SETTINGS = 4
 
 /**
  * 화면 이동. 서버 설정이 없으면 시작 안내, 있으면 아래 탭 5개(경보·라이브·지난 영상·촬영·설정).
- * 사건 상세와 '경보 1분 전부터 지난 영상'은 탭 위로 쌓인다.
+ * 사건 상세와 '경보 1분 전부터 지난 영상', 설정의 '매장 세팅'은 탭 위로 쌓인다.
  * openCase·openLive·openCapture = 알림을 눌러 들어온 요청 (MainActivity).
  */
 @Composable
@@ -127,8 +127,10 @@ fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>
                 onOpenCase = { nav.navigate("case/$it") },
                 onLive = { goLive(it) },
                 onOpenFolder = { nav.navigate("library/$it") },
+                onSetup = { nav.navigate("setup") { launchSingleTop = true } },
             )
         }
+        composable("setup") { SetupScreen(onBack = { nav.popBackStack() }) }
         composable("library/{folderId}", arguments = listOf(navArgument("folderId") { type = NavType.IntType })) {
             val folderId = it.arguments!!.getInt("folderId")
             Box(Modifier.fillMaxSize().background(Hawk.colors.bg).systemBarsPadding()) {
@@ -178,7 +180,7 @@ fun AppNav(openCase: MutableStateFlow<Int?>, openLive: MutableStateFlow<String?>
 
 @Composable
 private fun MainTabs(tab: Int, onTab: (Int) -> Unit, liveCamera: String, liveRequest: Int, onOpenCase: (Int) -> Unit, onLive: (String) -> Unit,
-                     onOpenFolder: (Int) -> Unit) {
+                     onOpenFolder: (Int) -> Unit, onSetup: () -> Unit) {
     val repo = AppGraph.alerts
     val cases by remember { repo.cases(CaseFilter.ALL) }.collectAsState(initial = emptyList())
     val sync by repo.sync.collectAsState()
@@ -195,7 +197,7 @@ private fun MainTabs(tab: Int, onTab: (Int) -> Unit, liveCamera: String, liveReq
                 TAB_LIVE -> LiveScreen(cameraId = liveCamera, request = liveRequest, onOpenCase = onOpenCase)
                 TAB_RECORDINGS -> PastVideosTab(onOpenCase = onOpenCase, onOpenFolder = onOpenFolder)
                 TAB_CAPTURE -> CaptureScreen()
-                else -> SettingsScreen(onBack = null)
+                else -> SettingsScreen(onBack = null, onSetup = onSetup)
             }
         }
     }

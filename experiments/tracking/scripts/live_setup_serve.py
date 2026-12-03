@@ -233,6 +233,11 @@ def handle(wizard: Wizard, method: str, path: str, body: dict | None) -> tuple[i
 
 def make_handler(wizard: Wizard):
     class Handler(BaseHTTPRequestHandler):
+        # 응답마다 연결을 끊지 않는다 (HTTP/1.1, 길이는 Content-Length 로 알린다). 응답 직후 끊으면 받는 쪽 길에 따라
+        # 끝이 잘려 도착한다 — 안드로이드 웹뷰가 ERR_CONTENT_LENGTH_MISMATCH 로 화면을 안 연다 (후속 92).
+        protocol_version = "HTTP/1.1"
+        timeout = 30          # 말이 없는 연결은 30초 뒤 놓는다
+
         def _reply(self, method: str) -> None:
             body = None
             if method == "POST":

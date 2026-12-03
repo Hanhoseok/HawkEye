@@ -27,7 +27,7 @@
 | 절도 판정 | 🔶 절도 4/9. 판정이 안 나온 쌍 8개(영상 끝) | `docs/results-summary.md` §0 |
 | 결제 | 🔶 계산대 체류 = 결제. 결제 라벨 도구(`scripts/label_payments.py`)로 재평가, 실제 결제 연동은 아직 | `docs/multiview-progress.md` 후속 8 |
 | 선반 센서 | ⬜ 입력 자리와 가짜 기록 시험만. 실제 센서(`experiments/arduino`) 미연결 | `docs/multiview-design.md` M-8 |
-| 실시간 | 🔶 녹화본을 카메라 속도로 흘린 흉내만. 실제 카메라 미확인, 카메라당 초당 4~5장. 팀 서버에서 돌리는 실행(`scripts/live_run.py` — rtsp 입력 · 경보 · 상품 상자 · 서버 센서 · 결제 기록)은 만들었고 서버에서는 아직 안 돌림. 실행 전에 그날의 기준을 잡는 단계(`scripts/live_setup.py`)와 매장에서 하는 세팅 화면(`scripts/live_setup_serve.py` — 바닥에 놓은 4개로 cm, 구역은 그날 화면 위에서)이 있다. 둘 다 실제 폰 스트림에서는 아직 안 돌림 | `docs/multiview-progress.md` 1-7 · 후속 87 · 88 · 90 · 91 |
+| 실시간 | 🔶 녹화본을 카메라 속도로 흘린 흉내만. 실제 카메라 미확인, 카메라당 초당 4~5장. 팀 서버에서 돌리는 실행(`scripts/live_run.py` — rtsp 입력 · 경보 · 상품 상자 · 서버 센서 · 결제 기록)은 만들었고 서버에서는 아직 안 돌림. 실행 전에 그날의 기준을 잡는 단계(`scripts/live_setup.py`)와 매장에서 하는 세팅 화면(`scripts/live_setup_serve.py` — 바닥에 놓은 4개로 cm, 구역은 그날 화면 위에서)이 있다. 세팅 화면은 관리자 앱 안에서도 열린다 (에뮬레이터에서 확인). 둘 다 실제 폰 스트림에서는 아직 안 돌림 | `docs/multiview-progress.md` 1-7 · 후속 87 · 88 · 90 · 91 · 92 |
 | 확인 도구 | ✅ **분석 도구** (`python workbench/server.py`) — 갤러리 + 질문별 한 쌍 분석 + 수치 조정 + 정답 적기 + 새 영상 추가. 2차·3차 촬영을 위에서 골라 본다(3차는 바닥 지도 포함). 예전 페이지: 오판 장면 보기 · 구역 편집 (`python scripts/review_serve.py`) | [`workbench/README.md`](workbench/README.md), `docs/multiview-progress.md` 후속 4·7·10·11·12·13·40 |
 
 아래 표는 층별 상태다 (카메라 1대 기준, 2026-10-14 까지).
@@ -227,7 +227,7 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | | `fake_sensor.py` · `live_sim.py` | 가짜 선반 센서 기록 만들기 · 녹화본을 카메라 속도로 흘리는 실시간 흉내 |
 | | `live_run.py` | 실시간 카메라 2대로 판정 돌리기 (팀 서버용) — `--camera angle1=rtsp://… --camera angle0=rtsp://…`, 경보 `--alert-server`, 서버 기록 `--sensor-dir` · `--payment-dir` (후속 87). 시작할 때 첫 장면으로 카메라 자리를 맞춘다 (`live_align.py`, 후속 88). `--setup latest` 로 그날 잡은 기준을 쓴다 (후속 90) |
 | | `live_setup.py` | 실시간 실행 전에 그날의 기준 잡기 — 두 스트림에서 기준 화면 · 바닥 표시를 받아 그날 자리의 구역과 확인 그림을 남긴다 (`outputs/live_setup/<이름>/`, 후속 90) |
-| | `live_setup_serve.py` · `live_setup.html` | 매장에서 하는 세팅 화면 (폰 · 노트북 브라우저) — 빈 바닥 찍기 → 바닥에 물건 4개 놓고 두 화면에서 짚기 · 가로 세로 cm → 그날 화면 위에서 바닥 구역 · 선반 · 레인 맞추기 → 저장(세팅 끝) → 탐지 시작. cm 는 놓은 4개가 정하고 구역은 그날 화면 위에 둔다 (후속 91) |
+| | `live_setup_serve.py` · `live_setup.html` | 매장에서 하는 세팅 화면 (폰 · 노트북 브라우저) — 빈 바닥 찍기 → 바닥에 물건 4개 놓고 두 화면에서 짚기 · 가로 세로 cm → 그날 화면 위에서 바닥 구역 · 선반 · 레인 맞추기 → 저장(세팅 끝) → 탐지 시작. cm 는 놓은 4개가 정하고 구역은 그날 화면 위에 둔다 (후속 91). 관리자 앱의 설정 탭 '매장 세팅'에서도 열린다 (후속 92) |
 | **확인 페이지** | `review_serve.py` | 오판 장면 보기·구역 편집 페이지를 여는 로컬 서버 (내 컴퓨터에서만 열림) |
 | | `review_export.py` · `review_viewer.html` · `review_cases.js` | 오판 장면 보기 — 기록을 다시 판정하며 상자·신원·관절·짝·판정을 원본 영상 위에 그림 |
 | | `zone_editor.py` · `zone_editor.html` | 구역 편집 — 영상 위에서 구역을 고치고 초안으로 38쌍 판정을 돌려 비교한 뒤 적용 |

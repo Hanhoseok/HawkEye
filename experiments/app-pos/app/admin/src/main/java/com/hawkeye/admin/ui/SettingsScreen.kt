@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +55,7 @@ import com.hawkeye.admin.ui.components.AppBar
 import com.hawkeye.admin.ui.components.ButtonKind
 import com.hawkeye.admin.ui.components.Group
 import com.hawkeye.admin.ui.components.HawkButton
+import com.hawkeye.admin.ui.components.LinkRow
 import com.hawkeye.admin.ui.components.Note
 import com.hawkeye.admin.ui.components.RowDivider
 import com.hawkeye.admin.ui.components.ScreenTitle
@@ -63,11 +65,11 @@ import com.hawkeye.admin.ui.theme.HawkType
 import kotlinx.coroutines.launch
 
 /**
- * 설정: 경보 서버 주소·API 키, 연결 확인(이유별 안내), 저장. 앱 줄: 알림 권한 상태, 버전.
+ * 설정: 경보 서버 주소·API 키, 연결 확인(이유별 안내), 저장. 매장 줄: 매장 세팅 열기 (onSetup). 앱 줄: 알림 권한 상태, 버전.
  * onBack = null 이면 아래 탭 화면. firstRun = 시작 안내에서 들어옴 (저장하면 경보 화면으로).
  */
 @Composable
-fun SettingsScreen(onBack: (() -> Unit)?, firstRun: Boolean = false) {
+fun SettingsScreen(onBack: (() -> Unit)?, firstRun: Boolean = false, onSetup: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val current = AppGraph.settings.settings.value
@@ -112,6 +114,12 @@ fun SettingsScreen(onBack: (() -> Unit)?, firstRun: Boolean = false) {
                     AlertService.start(context) // 새 설정으로 다시 연결
                     saved = true
                 })
+            }
+            if (!firstRun && onSetup != null) {
+                SectionLabel("매장", Modifier.padding(top = 8.dp))
+                LinkRow(Icons.Rounded.Tune, "매장 세팅 — 바닥 점 · 구역 · 탐지 시작", onClick = onSetup)
+                Text("카메라를 놓은 날마다 한 번 해요. 서버에서 세팅 서버를 켜 둬야 열려요.",
+                    style = HawkType.caption, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp))
             }
             if (!firstRun) {
                 SectionLabel("앱", Modifier.padding(top = 8.dp))
