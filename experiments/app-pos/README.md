@@ -104,6 +104,9 @@ adb install -r admin/build/outputs/apk/debug/admin-debug.apk
 
 - 앱 설정 화면에서 경보 서버 주소를 넣는다. 에뮬레이터는 `http://10.0.2.2:8000`, 실제 폰은 노트북 IP (같은 와이파이).
 - 아래 탭은 경보 · 라이브 · 지난 영상 · 촬영 · 설정.
+- **설정 > 매장 세팅**: 바닥에 놓은 4개를 짚고 구역을 그려 그날의 기준을 잡은 뒤 탐지를 시작하는 세팅 화면을 앱 안에서 연다.
+  화면은 앱이 아니라 서버의 세팅 서버가 준다 (`experiments/tracking/scripts/live_setup_serve.py`, 포트 8780). `deploy/start.sh` 는 세팅 서버를 켜지 않으므로 pipeline 창에서 따로 켠다.
+  주소는 설정의 서버 주소에서 기기만 읽어 `http://<기기>:8780/` 로 만든다 (`domain/SetupLink.kt`, `docs/design.md` §13).
 - 라이브 화면 주소는 서버의 `HAWKEYE_STREAMS` 에서 받는다.
 - **촬영 탭**: 폰 뒤쪽 카메라 영상을 서버로 보낸다 (Larix 대신). 카메라(cam1 전체 · cam2 선반)만 고르고 폰을 가로로 눕혀 '송출 시작'.
   주소는 서버의 `HAWKEYE_PUBLISH_STREAMS` 에서 받고, 화질은 1920x1080 · 30fps · H.264 · 5Mbps 로 고정이다.
