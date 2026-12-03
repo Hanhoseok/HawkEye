@@ -121,10 +121,17 @@ LIVE_H: tuple | None = None
 None 이면 구역을 그린 자리 그대로. set_live_alignment 로 정한다 (scripts/live_align.py 가 첫 장면으로 맞춘 값, 후속 88)."""
 
 
-def set_live_alignment(h1=None, h0=None) -> None:
+LIVE_POINT_H0 = None
+"""실시간 선반 카메라의 사람 위치(바닥 위의 점)를 **그 회차의 기준 화면**으로 옮기는 호모그래피 (영상 픽셀 → 회차 기준 화면 픽셀).
+그날의 기준(scripts/live_setup.py, 후속 90)으로 돌릴 때만 준다 — 구역은 그날의 기준 화면에 그려져 있지만 band_map 은 회차의
+기준 화면 좌표로 맞춘 값이라, 사람 위치는 두 단계(영상 → 그날 기준 → 회차 기준)를 거친다. None 이면 LIVE_H 의 선반 카메라 값."""
+
+
+def set_live_alignment(h1=None, h0=None, point_h0=None) -> None:
     """실시간 카메라의 자리를 정한다 (둘 다 None 이면 그린 자리 그대로). BASE_PAIR 의 구역을 다음에 새로 만든다."""
-    global LIVE_H
+    global LIVE_H, LIVE_POINT_H0
     LIVE_H = None if h1 is None and h0 is None else (h1, h0)
+    LIVE_POINT_H0 = point_h0
     _PAIR_ZONES.pop(BASE_PAIR, None)
 
 
@@ -151,7 +158,7 @@ def detail_point_for(pair: str):
         return None
     import shoot3_eval
     if pair == BASE_PAIR:
-        return shoot3_eval.detail_point(_live_h()[1])
+        return shoot3_eval.detail_point(LIVE_POINT_H0 if LIVE_POINT_H0 is not None else _live_h()[1])
     return shoot3_eval.detail_point(shoot3_eval.homographies("angle0")[pair])
 
 

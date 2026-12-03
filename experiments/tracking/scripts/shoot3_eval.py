@@ -91,7 +91,9 @@ def pair_detail(base: dict, h0: np.ndarray, band_map: list[float], floor0: dict 
             "image": [[round(float(x), 5), round(float(y), 5)] for x, y in _to_clip(cal["image"], h0, SIZE["angle0"])],
             "floor": [[float(x), float(y)] for x, y in cal["floor"]]}
     for s in out.get("shelves", []):
-        s["box"] = _box(_to_clip(_rect_points(s["box"]), h0, SIZE["angle0"]))
+        # quad = 선반 상자의 네 모서리가 이미 한 번 옮겨진 자리 (그날의 기준, scripts/live_setup.py). 있으면 그 모서리를 옮긴다 —
+        # 옮긴 상자(box)를 또 옮기면 기운 사각형을 두 번 반듯한 상자로 감싸 상자가 커진다 (후속 90).
+        s["box"] = _box(_to_clip(s.pop("quad", None) or _rect_points(s["box"]), h0, SIZE["angle0"]))
         s.pop("polygon", None)
     for z in out.get("zones", []):
         z["polygon"] = [[round(float(x), 5), round(float(y), 5)] for x, y in _to_clip(z["polygon"], h0, SIZE["angle0"])]
