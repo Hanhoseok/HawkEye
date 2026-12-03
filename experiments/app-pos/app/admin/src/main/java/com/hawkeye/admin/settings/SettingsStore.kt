@@ -21,6 +21,15 @@ class SettingsStore(context: Context) {
         _aiOverlay.value = on
     }
 
+    /** 라이브에서 두 카메라를 함께 볼지. 마지막 선택을 기억한다. */
+    private val _liveBoth = MutableStateFlow(prefs.getBoolean(KEY_LIVE_BOTH, false))
+    val liveBoth: StateFlow<Boolean> = _liveBoth.asStateFlow()
+
+    fun setLiveBoth(on: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_BOTH, on).apply()
+        _liveBoth.value = on
+    }
+
     /** 서버 주소를 한 번이라도 저장했는가. 아니면 시작 안내를 보여 준다. */
     private val _configured = MutableStateFlow(prefs.contains(KEY_URL))
     val configured: StateFlow<Boolean> = _configured.asStateFlow()
@@ -52,6 +61,7 @@ class SettingsStore(context: Context) {
         private const val KEY_URL = "base_url"
         private const val KEY_API = "api_key"
         private const val KEY_AI = "ai_overlay"
+        private const val KEY_LIVE_BOTH = "live_both"
         private const val KEY_NOTIF_ASKED = "notification_asked"
         private const val KEY_ZOOM = "capture_zoom"
     }
