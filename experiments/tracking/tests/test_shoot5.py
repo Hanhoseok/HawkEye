@@ -80,3 +80,22 @@ def test_shoot5_lanes_sit_inside_the_tray_and_do_not_overlap_sideways():
     for right, left in (("L1", "L2"), ("L2", "L3")):
         assert by[right][0] == by[left][1] and by[right][3] == by[left][2]
         assert min(x for x, _ in by[right]) >= min(x for x, _ in by[left])
+
+
+def test_live_inputs_use_the_shoots_trusted_lanes_when_none_given():
+    """실시간 경로도 레인을 안 주면 그 회차의 믿는 레인만 쓴다 — judge_pair 와 같게 (후속 89). 못 믿는 4차 L3 이 끼면
+    fusion.sensor_other_agree 가 그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다."""
+    from types import SimpleNamespace
+
+    def kinds(shoot, sensor=True, lanes=None):
+        cfg = SimpleNamespace(fusion=SimpleNamespace(sensor_kinds=dict(shoots.LANE_KIND)), risk=SimpleNamespace())
+        DE.set_profile(shoot)
+        DE.live_inputs(cfg, sensor, False, lanes)
+        return set(cfg.fusion.sensor_kinds)
+
+    try:
+        assert kinds(4) == {"L1", "L2"} and kinds(5) == {"L1", "L2", "L3"}
+        assert kinds(4, lanes=("L1", "L2", "L3")) == {"L1", "L2", "L3"}   # 준 레인은 그대로
+        assert kinds(5, sensor=False) == set()                            # 센서를 안 쓰면 비운다
+    finally:
+        DE.set_profile(2)

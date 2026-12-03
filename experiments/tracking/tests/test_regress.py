@@ -70,7 +70,7 @@ def test_settings_that_would_be_silently_ignored_are_refused():
     assert regress.check_sets(["risk.swap_threshold=0.5"], False, True) is None
 
 
-# ---------------------------------------------------------------- --strict (후속 70 — 규칙이 다른 회차를 안 건드렸는지)
+# ---------------------------------------------------------------- --strict (후속 89 — 규칙이 다른 회차를 안 건드렸는지)
 def strict_row(pair, last, people=2, people_ok=True, correct=True, verdicts=None):
     r = row(pair, correct=correct, verdicts=verdicts or tuple(last.values()), people=people, people_ok=people_ok)
     r["last_verdicts"] = dict(last)
@@ -142,3 +142,28 @@ def test_strict_skips_customer_check_on_old_baselines():
     d = regress.compare(old, [strict_row("T1", {"1": "HIGH_RISK"}, people=1)])
     assert d["customers"] == [] and d["customers_unchecked"] == ["T1"]
     assert regress.strict_problems(d, 3) == []
+
+
+def test_sensor_modes_exist_only_for_the_shoot_with_a_sensor_log(monkeypatch, capsys):
+    """센서 로그는 4 · 5차에만 해당한다 (3차를 뺌: 사용자 2026-11-27, 후속 84 · 5차를 넣음: 후속 89) — 3차는 영상만 · 결제뿐이고
+    센서 기준 파일도 없다. 센서 방식이 쓰는 레인은 그 회차의 믿는 레인(shoots.Shoot.sensor_lanes)과 같다."""
+    import pytest
+
+    import dual_eval
+    import shoots
+
+    for shoot, modes in regress.MODES.items():
+        has_sensor = shoot >= 3 and shoots.get(shoot).sensor
+        assert any(spec.get("sensor") for spec in modes.values()) == has_sensor, shoot
+        for mode in ("s", "ps"):
+            assert regress.baseline_path(shoot, mode).exists() == (mode in modes), (shoot, mode)
+            if mode in modes:
+                assert modes[mode]["lanes"] == shoots.get(shoot).sensor_lanes, (shoot, mode)
+    assert set(regress.MODES[3]) == {"v", "p"}
+    assert set(regress.MODES[4]) == set(regress.MODES[5]) == {"v", "s", "p", "ps"}
+    # 3차를 센서로 판정해 달라고 하면 돌리지 않고 까닭을 말한다
+    monkeypatch.setattr("sys.argv", ["dual_eval.py", "judge", "--shoot", "3", "--sensor"])
+    with pytest.raises(SystemExit) as stop:
+        dual_eval.main()
+    assert stop.value.code == 2 and "4 · 5차에만" in capsys.readouterr().err
+    dual_eval.set_profile(2)

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT.parent.parent / "source"
 LANE_KIND = {"L1": "cantata", "L2": "donggwaru", "L3": "applecider"}
 """센서 레인 → 그 레인의 상품 종류 (상품 탐지 모델의 이름). 3차 · 4차 진열이 같다."""
+NO_SENSOR = "센서 로그는 4 · 5차에만 해당한다 — {shoot}차는 센서 없이 판정한다 (사용자 2026-11-27, 후속 84)"
 
 
 @dataclass(frozen=True)
@@ -46,10 +47,15 @@ class Shoot:
     **카메라 자리 · 진열에 맞춘 값** — 4차 0.18: 정상(N) 영상의 상자 윗변 거리 분포에서 골짜기(0.12~0.20)를 골랐다. 다만 켤지 말지는
     정상 영상만으로는 못 갈랐다 (선반 지도가 맞은 정상 영상 11 / 13 → 11 / 13: N10-1 맞아짐 · N04 틀려짐). 42편 판정 점수가 올라서 켰다 (후속 61).
     3차는 꺼 둔다 (켜면 선반 지도가 맞는 영상 34 → 30 / 39)."""
+    sensor: bool = False
+    """센서 로그를 판정에 넣을 수 있는 회차인가. **4 · 5차** (3차는 뺀다 — 사용자 2026-11-27, 후속 84 "센서로그는 4차에만 해당".
+    그 뒤에 찍은 5차는 센서 로그가 결제 로그와 맞아 넣는다, 후속 89).
+    3차의 labels/store01_shoot3/sensor/ 는 라벨 도구의 기록으로 남아 있지만 판정 · 점수 · 회귀 검사 · 분석 도구에는 안 쓴다."""
     sensor_lanes: tuple = ("L1", "L2")
-    """판정(--sensor)에 쓰는 센서 레인 — 결제 기록과 맞는 레인만 (scripts/log_balance.py). 3 · 4차 L3 는 못 믿어 뺀다 (한계 F-8 · 4차
-    count_source_check). 5차는 세 레인 모두 정상 · 복합 31편이 결제 기록과 같고 절도 10편 모두 결제 안 된 물건이 남는다.
-    쓰는 레인의 '기록 없음'은 '꺼냄 없음'으로도 읽히므로(fusion.sensor_other_agree, 후속 70) 못 믿는 레인을 넣으면 안 된다."""
+    """판정(--sensor)에 쓰는 센서 레인 (sensor 가 True 인 회차만 뜻이 있다) — 결제 기록과 맞는 레인만 (scripts/log_balance.py).
+    4차 L3 는 못 믿어 뺀다 (한계 F-8 · 4차 count_source_check). 5차는 세 레인 모두 정상 · 복합 31편이 결제 기록과 같고 절도 10편 모두
+    결제 안 된 물건이 남는다. 쓰는 레인의 '기록 없음'은 '꺼냄 없음'으로도 읽히므로(fusion.sensor_other_agree, 후속 89) 못 믿는 레인을
+    넣으면 안 된다."""
 
     def video(self, pair: str) -> tuple[Path, Path]:
         """(선반 카메라 파일, 전체 카메라 파일)."""
@@ -76,7 +82,7 @@ SHOOTS = {
              # (일치 81/102) 테이프 자리를 3차 화면으로 옮기고 3차 바닥 지도로 cm 를 읽었다. 전체 카메라로 검산: 몇 픽셀 안.
              ((30.8, -11.5), (86.1, -10.6), (11.4, 71.3), (52.8, 72.7)),
              # 4차 자리에서는 전체 카메라가 칸타타 2개 중 1개만 보고 종류를 섞어 본다 — 선반 지도가 맞았다 (정상 영상으로 고름, 후속 61)
-             count_source="shelf", top_merge=0.18),
+             count_source="shelf", top_merge=0.18, sensor=True),
     5: Shoot(5, "2026-12-02", SOURCE / "4(angle0)", SOURCE / "4(angle1)",
              ROOT / "zones" / "store01_shoot5", ROOT / "labels" / "store01_shoot5", ROOT / "outputs" / "sync_floor_shoot5",
              "yellow",
@@ -92,8 +98,8 @@ SHOOTS = {
              # (scripts/count_source_check.py). 2026-12-02 결제 · 센서 기록이 생겨 돌려 봤다: 정상 13편 중 선반 지도 9 · 전체 카메라 2 가
              # 맞다. 다만 5차는 세 레인 모두 센서를 써서 카메라는 '센서보다 더 본 것'만 보탠다 — 이 절차를 만들 때(4차, L3 를 카메라가 셈)와
              # 쓰임이 다르고, shelf 로 바꾸면 센서 + 결제 판정이 38 → 36 / 41 이다 (선반 지도가 애플사이다를 하나 더 셈: N08-2 · N09).
-             # 아직 안 바꿨다 — 사용자가 정한다 (후속 70).
-             sensor_lanes=("L1", "L2", "L3")),
+             # 아직 안 바꿨다 — 사용자가 정한다 (후속 89).
+             sensor=True, sensor_lanes=("L1", "L2", "L3")),
 }
 LATEST = max(SHOOTS)
 

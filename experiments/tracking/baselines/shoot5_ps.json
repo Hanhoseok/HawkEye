@@ -203,21 +203,21 @@
  {
   "pair": "C13",
   "verdicts": [
-   "HIGH_RISK",
+   "CLEAR",
    "CLEAR"
   ],
-  "correct": false,
+  "correct": true,
   "people": 2,
   "people_ok": null,
   "no_verdict": false,
   "last_verdicts": {
-   "2": "HIGH_RISK",
+   "2": "CLEAR",
    "3": "CLEAR"
   },
   "verdict_owners": [
    [
     "2",
-    "HIGH_RISK"
+    "CLEAR"
    ],
    [
     "3",
@@ -794,19 +794,19 @@
  {
   "pair": "T09",
   "verdicts": [
-   "CLEAR"
+   "HIGH_RISK"
   ],
-  "correct": false,
+  "correct": true,
   "people": 2,
   "people_ok": null,
   "no_verdict": false,
   "last_verdicts": {
-   "2": "CLEAR"
+   "2": "HIGH_RISK"
   },
   "verdict_owners": [
    [
     "2",
-    "CLEAR"
+    "HIGH_RISK"
    ]
   ]
  },

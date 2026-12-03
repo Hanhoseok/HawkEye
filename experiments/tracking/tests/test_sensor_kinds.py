@@ -190,7 +190,7 @@ def test_load_sensor_events_reads_optional_start_sec(tmp_path):
 
 
 
-# ---------------------------------------------------------------- 센서 · 다른 카메라와 맞춰 보기 (후속 70, 5차)
+# ---------------------------------------------------------------- 센서 · 다른 카메라와 맞춰 보기 (후속 89, 5차)
 KINDS3 = {"L1": "cantata", "L2": "donggwaru", "L3": "applecider"}
 SHELF = {"applecider": 1, "cantata": 1, "donggwaru": 3}
 

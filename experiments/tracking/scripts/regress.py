@@ -8,9 +8,9 @@
     python scripts/regress.py check --strict --expect 4:N04               # 사람이 본 짝만 판정이 바뀌어도 통과
 
 - 기준: baselines/shoot<N>_<방식>.json — 짝별 판정·맞음·손님 수 (작은 파일, 커밋함).
-  방식: 3차 · 4차 v(영상만)·s(센서 L1,L2)·p(결제 — 3차 사람이 찍은 라벨, 4차 결제 로그)·ps(센서+결제), 2차 v·p.
-  5차 v · s · p · ps — 센서는 L1~L3 (5차 센서 세 레인이 정상 · 복합 31편 모두 결제 로그와 같다: labels/store01_shoot5/log_balance.csv.
-  3 · 4차 L3 는 못 믿어 뺀다).
+  방식: 4 · 5차 v(영상만)·s(센서 — 4차 L1,L2 · 5차 L1~L3)·p(결제 로그)·ps(센서+결제), 3차 v·p(결제 — 사람이 찍은 라벨), 2차 v·p.
+  센서 방식은 4 · 5차에만 있다 — 3차는 센서 로그를 판정에 안 쓴다 (사용자 2026-11-27, 후속 84. 3차의 s · ps 기준은 지웠다).
+  5차 센서는 세 레인 모두 쓴다 (정상 · 복합 31편 모두 결제 로그와 같다: labels/store01_shoot5/log_balance.csv). 4차 L3 는 못 믿어 뺀다.
 - 정답표가 없고 이름 첫 글자로도 종류를 모르는 짝(5차 L1 · S1)은 판정 요약처럼 기준에서 뺀다 (dual_eval.summarize 의 unscored).
 - 실행 기록: 기본 실행 폴더(4차 outputs/dual_eval_shoot4, 3차 outputs/dual_eval_shoot3_prod — 상품 모델 기록 (후속 56), 2차 outputs/dual_eval_pose3,
   5차 outputs/dual_eval_shoot5). --replay 는 그 폴더의 저장분(cache)으로
@@ -42,8 +42,7 @@ MODES = {
         "ps": {"sensor": True, "lanes": ("L1", "L2", "L3"), "payments": True}},
     4: {"v": {}, "s": {"sensor": True, "lanes": ("L1", "L2")}, "p": {"payments": True},
         "ps": {"sensor": True, "lanes": ("L1", "L2"), "payments": True}},
-    3: {"v": {}, "s": {"sensor": True, "lanes": ("L1", "L2")}, "p": {"payments": True},
-        "ps": {"sensor": True, "lanes": ("L1", "L2"), "payments": True}},
+    3: {"v": {}, "p": {"payments": True}},
     2: {"v": {}, "p": {"payments": True}},
 }
 MODE_NAMES = {"v": "영상만", "s": "센서", "p": "결제 기록", "ps": "센서+결제"}

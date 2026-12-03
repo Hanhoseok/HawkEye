@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 18
+VERSION = 28
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -51,7 +51,26 @@ VERSION = 18
 17: 맞바뀜을 되돌릴 때 전체 카메라가 본 것은 번호가 바뀐 때부터, 헷갈린 장면의 든 기록은 따로 (fusion.swap_since_confusion, 후속 68) —
     4차 C05 · C06 의 주인이 달라진다. 보기 데이터에 confusion(카메라마다 두 사람을 헷갈린 구간)이 생긴다.
 18: 상자가 다시 생긴 순간 선반 카메라의 앞뒤 순서로 번호를 정한다 (fusion.swap_ask_detail, 후속 69) — 4차 C05 · C06 의 맞바뀜을
-    그 순간에 되돌린다. 보기 데이터에 asks(물은 것)가 생기고 swaps 에 how("ask" · "pair")가 붙는다."""
+    그 순간에 되돌린다. 보기 데이터에 asks(물은 것)가 생기고 swaps 에 how("ask" · "pair")가 붙는다.
+19: 손님끼리 건넨 것을 장부에 넣는다 (fusion.handover, 후속 70) — 물건은 든 손님의 것, 건넨 손님은 확인 필요. 4차 T09 · N09 ·
+    C12 ~ C15, 3차 C01 · C05 · N09 · T09 의 손님별 개수 · 판정이 달라진다. 보기 데이터에 handovers · hand_checks 가 생긴다.
+    handovers 의 direct = 건넨 것이 아니라 든 손님이 직접 집은 것 (집은 사람을 바로잡음 — 4차 C12 등).
+20: 손에 든 것을 물건 단위로 센다 (fusion.item_tracks, 후속 73) — 선반에서 나온 상자만 +1, 선반에 도로 놓으면 −1.
+    held 줄이 사람 · 종류마다가 아니라 물건마다 생기고, 도로 놓아 끝난 줄에 end = "놓음" 이 붙는다.
+21: '선반에 있다' = 물건이 놓여 있던 자리와 겹친다 (후속 74) — 선반 자리의 빈 곳에 머문 상자는 선반의 물건이 아니다.
+    held 줄에 cam (overview · detail · both — 어느 카메라가 봤나) 이 붙는다. 선반 카메라 물건 세기 (fusion.item_tracks_detail) 는 기본 끔.
+22: 든 물건의 '놓음' = 선반 밖에서 본 뒤에 선반 자리에 5장면 (후속 76) — 집기 전의 장면은 안 친다. held 줄의 놓음 · 다시 셈이 줄어든다.
+23: 든 물건 옆의 상자는 서로 품을 때만 한 물건 (후속 77) — 나란히 든 둘째 물건을 센다. held 줄이 늘어난다.
+24: 진열 자리들 안에 든 상자는 든 장면으로 안 친다 (후속 78) — 가려진 진열 상자의 드러난 끝을 새 물건으로 안 센다.
+25: 추적을 이을 때 크기 · 움직임까지 보고, '선반 위' = 자리에 멈춰 있음 (후속 80) — 든 물건과 진열 상자의 추적이 서로 바뀌어 생기던
+    놓음 · 다시 집음 줄이 줄어든다.
+26: 시작을 아는 추적은 안 끊는다 (후속 81) — 진열 상자의 추적은 가려져 있는 동안, 든 물건의 추적은 놓을 때까지 들고 있는다.
+    4차 N11 의 틀린 집음(11.88초)이 없어져 최대 개수가 3 → 2, 4차 N10-1 의 놓음(18.53초)이 읽힌다. 최종 개수 · 판정은 그대로다.
+27: 놓음 = 진열 자리에 멈췄고 손이 떠났다 (후속 83) — 든 채 진열 상자 앞에 멈춘 것은 놓음이 아니고, 놓은 때가 손이 떠난 때로 읽힌다
+    (4차 N06: 22.95 → 23.77초, 정답 23.76초). 놓음 · 다시 집음 줄이 줄어든다. 최종 개수 · 판정은 그대로다.
+28: 두 카메라의 든 물건은 같은 시각에 함께 봤고 손이 어긋나지 않을 때만 한 물건이다 (후속 86) — 본 순서로 안 묶는다.
+    held 줄이 늘고, 뒤에 함께 보여 합쳐진 줄은 counted = False · why = '다른 카메라가 센 물건과 같은 물건 — …초에 함께 봄' 이 된다.
+    최종 개수 · 판정은 그대로다."""
 RUN_KEY = "current"
 
 
@@ -107,10 +126,10 @@ PROFILES = {
                (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot3" / n for n in
                                         ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
                 ROOT / "outputs" / "sync_floor" / "register.csv"), False,
-               # 3차도 최종 판정 흐름으로 본다 (사용자 결정 2026-11-23, 후속 64): 센서 기록(L1 · L2) + 결제 라벨. 3차에는 실제 결제 로그가 없어
-               # 사람이 적은 결제 라벨(payments.csv)을 쓴다. 수치 조정의 초안도 같은 입력으로 판정한다 (Builder._build).
-               payment="결제 라벨 (사람이 적음)", sensor_lanes=("L1", "L2"), payments=True,
-               note="센서 기록(L1 · L2)과 사람이 적은 결제 라벨을 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 씁니다."),
+               # 3차는 결제 라벨만 넣어 본다 (후속 84, 사용자 2026-11-27 — 센서 로그는 4차에만 해당한다. 후속 64 ~ 83 은 센서 기록(L1 · L2)도 넣었다).
+               # 3차에는 실제 결제 로그가 없어 사람이 적은 결제 라벨(payments.csv)을 쓴다. 수치 조정의 초안도 같은 입력으로 판정한다 (Builder._build).
+               payment="결제 라벨 (사람이 적음)", sensor_lanes=(), payments=True,
+               note="사람이 적은 결제 라벨을 넣은 판정입니다. 센서는 안 넣습니다 — 센서 로그는 4차에만 해당합니다."),
     # 4차(2026-11-19)는 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 · L2) + 결제 로그 (사용자 방향, 2026-11-20).
     # 수치 조정도 켠다 (사용자 결정 2026-11-23, 후속 65) — 초안도 같은 입력(센서 로그 + 결제 로그)으로 판정한다. 적용한 값은 configs/store01_shoot4_judge.yaml.
     4: Profile(4, "4차 촬영", ROOT / "outputs" / "dual_eval_shoot4", ROOT / "labels" / "store01_shoot4",
@@ -130,13 +149,14 @@ MAX_VIEWS = 2
 더 옛 판정은 점수만 본다: `scripts/dual_eval.py judge --out <기록> --set …` (docs/shelf-map.md)."""
 
 SHOOT3_PREV = 31
-"""바로 전 판정: 지금 기록(상품 모델)을 **영상만**으로 판정한 것 — 센서 기록과 결제 라벨을 안 넣고 계산대 체류를 결제로 본다
-(2026-11-23 후속 64 전까지 3차 보기의 기준이었다). 그 전의 '방문이 끝나야 셈'(fusion.overview_instant 끔) 보기는 규칙대로 지웠다.
+"""바로 전 판정: 지금 기록(상품 모델)을 **영상만**으로 판정한 것 — 결제 라벨을 안 넣고 계산대 체류를 결제로 본다
+(2026-11-23 후속 64 전까지 3차 보기의 기준이었다). 후속 84 에서 기준이 「센서 + 결제 라벨」 → 「결제 라벨」로 바뀌었지만 이 보기를 그대로 둔다 —
+규칙대로면 「센서 + 결제 라벨」이 바로 전 판정이 되는데, 센서 로그는 4차에만 해당해 3차에 센서 보기를 남기지 않는다. 그 전의 '방문이 끝나야 셈'(fusion.overview_instant 끔) 보기는 규칙대로 지웠다.
 정답표 · 시차 · 결제 · 구역 · 적용한 값은 3차 것을 그대로 쓴다 — 여기서 정답을 고치면 3차의 정답이 바뀐다."""
 PROFILES[SHOOT3_PREV] = replace(
     PROFILES[3], name="3차 · 바로 전 판정 (영상만)", out=OUT / "shoot3_prev", can_tune=False, thumbs=OUT / "shoot3" / "thumbs",
     payment="계산대 체류 = 결제", sensor_lanes=(), payments=False,
-    note="'3차 촬영'과 같은 기록입니다. 센서 기록과 결제 라벨 없이 영상만으로 낸 판정입니다 "
+    note="'3차 촬영'과 같은 기록입니다. 결제 라벨 없이 영상만으로 낸 판정입니다 "
          "(2026-11-23 후속 64 전의 기준). 수치 조정은 3차 촬영에서 합니다.")
 
 
@@ -267,7 +287,8 @@ class Builder:
         files = [*p.signature_files, p.judge_file, self.events_dir() / f"{pair}.json",
                  self.records_dir() / pair / ".done",
                  self.records_dir() / pair / "meta.json",
-                 self.records_dir() / pair / "angle1" / "product_items.meta.json"]     # 전체 카메라 상품 (있을 때만)
+                 self.records_dir() / pair / "angle1" / "product_items.meta.json",     # 전체 카메라 상품 (있을 때만)
+                 self.records_dir() / pair / "angle0" / "product_items.meta.json"]     # 선반 카메라의 모든 장면 상품 (있을 때만)
         if p.sensor_lanes:
             files.append(p.labels / "sensor" / f"{pair}.csv")                          # 센서 로그 (판정에 넣는 회차만)
         h = hashlib.sha1(f"v{VERSION}{'|'.join(p.overrides)}|{','.join(p.sensor_lanes)}|{int(p.payments)}".encode())
