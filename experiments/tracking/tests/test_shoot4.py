@@ -54,7 +54,7 @@ def test_shoot_profiles_point_to_their_own_folders():
     assert s4.zones.name == s4.labels.name == "store01_shoot4" and s3.sync_out != s4.sync_out
     assert len(s4.rough["angle0"]) == len(s4.rough["angle1"]) == len(s4.floor_cm) == 4
     with pytest.raises(ValueError):
-        shoots.get(5)
+        shoots.get(6)
 
 
 def test_sync_pair_names_for_shoot4():
@@ -116,6 +116,13 @@ def test_unknown_pairs_are_left_out_of_the_score():
     s = DE.summarize(rows)
     assert s["unscored"] == ["L1"]
     assert s["전체"]["n"] == 3 and s["전체"]["correct"] == 2 and s["전체"]["wrong"] == ["S1"]   # S1 은 정답표에 있어 채점한다
+
+
+def test_score_keeps_who_got_each_verdict():
+    """회귀 검사 --strict 가 중간 경보의 주인까지 견주도록, 시간 순서의 손님 · 판정을 다 남긴다."""
+    got = DE.score("T01", [(1, "HIGH_RISK"), (1, "CLEAR"), (2, "CLEAR")], 2, None)
+    assert got["verdict_owners"] == [["1", "HIGH_RISK"], ["1", "CLEAR"], ["2", "CLEAR"]]
+    assert got["last_verdicts"] == {"1": "CLEAR", "2": "CLEAR"} and got["correct"] is True
 
 
 # ---------------------------------------------------------------------- 결제 소리

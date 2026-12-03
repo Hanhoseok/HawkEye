@@ -56,13 +56,14 @@ OUT = ROOT / "outputs" / "dual_eval_pose3"
 ZONES = ROOT / "zones" / "store01_dual"
 LABELS = ROOT / "labels" / "store01_dual"
 STRIDE = {"angle1": 4, "angle0": 2}
-RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4"}
+RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4", 5: "dual_eval_shoot5"}
 """회차의 기본 실행 기록 (outputs/ 아래) — 회귀 검사 기준 · 분석 도구의 회차 보기가 이것을 읽는다.
 3차는 **상품 모델 기록**이다 (후속 56, 2026-11-20 사용자 결정): 최종 판정은 상품 모델 기록 + 센서 로그 + 결제 로그로 낸다.
 일반 탐지 모델로 만든 예전 기준 기록은 outputs/dual_eval_shoot3 (상품 모델 기록을 만드는 재료로 남아 있다)."""
 PRODUCT_MODEL = "training/products/handoff/products-model-v2/yolov8n_1280_v2.pt"
 """3차 상품 탐지 모델 (2차 yolov8n, 3종). 저장소에 없다 (handoff/ 는 올리지 않는다) — 기록을 새로 만들 때만 필요하고 판정(judge)에는 필요 없다."""
-JUDGE_FILES = {2: "store01_dual_judge.yaml", 3: "store01_shoot3_judge.yaml", 4: "store01_shoot4_judge.yaml"}
+JUDGE_FILES = {2: "store01_dual_judge.yaml", 3: "store01_shoot3_judge.yaml", 4: "store01_shoot4_judge.yaml",
+               5: "store01_shoot5_judge.yaml"}
 JUDGE_FILE: Path | None = ROOT / "configs" / JUDGE_FILES[2]
 """분석 도구의 '수치 조정'에서 적용한 판정 값 (절.키: 값). 없으면 코드의 기본 그대로. None 이면 읽지 않는다.
 촬영 회차마다 파일이 다르다 (set_profile)."""
@@ -79,7 +80,7 @@ _PAIR_ZONES: dict[str, Path] = {}
 PAIR_ERRORS = (KeyError, ValueError, FileNotFoundError)
 """3차에서 한 짝만 실패로 기록하고 넘어갈 오류 (카메라 맞추기 없음·장면 수 불일치·파일 없음). 2차는 그대로 멈춘다."""
 SENSOR_LANES: tuple[str, ...] | None = None
-"""4차 --sensor 에서 쓸 레인 (None = 전부). --sensor-lanes L1,L2"""
+"""--sensor 에서 쓸 레인 (None = 그 회차의 shoots.Shoot.sensor_lanes — 4차 L1,L2 · 5차 L1~L3). --sensor-lanes L1,L2"""
 SENSOR_LAG_S = 3.0
 """4차 --sensor: 센서 기록이 꺼냄보다 늦게 오는 시간 (fusion.sensor_lag_seconds). 정상(N) 영상에서 쟀다 — 그 종류를 꺼낸 선반 방문이
 끝난 뒤에 온 센서 기록의 가장 큰 늦음이 4차 2.1초(N04). 센서 시각이 초 단위라 1초를 더해 3초.
@@ -178,6 +179,7 @@ def score(pair: str, finals: list[tuple[int, str]], people: int, truth: dict | N
     - no_verdict: 최종 판정이 하나도 없다. 정상 짝이면 correct 는 True 지만 CLEAR 까지 간 것이 아니다.
     - last_verdicts / correct_last: 손님별 마지막 판정만 본 것. 나갔다고 HIGH_RISK 를 낸 뒤 돌아와 결제하고
       CLEAR 로 나간 손님(E-15)은 여기서 경보가 아니다.
+    - verdict_owners: 시간 순서의 [손님 번호, 판정] 전부 — 중간에 울린 경보가 누구 것인지까지 (회귀 검사 --strict 가 견준다).
     - outcome: hit(절도 잡음) / miss(절도 놓침) / false_alarm(거짓 경보) / pass(정상 통과) / no_verdict(정상인데 판정 없음).
     """
     row = (truth or {}).get(pair)
@@ -201,6 +203,7 @@ def score(pair: str, finals: list[tuple[int, str]], people: int, truth: dict | N
         "expected": expected, "expected_source": source, "outcome": outcome,
         "correct": alarm == theft, "correct_last": alarm_last == theft, "no_verdict": no_verdict,
         "last_verdicts": {str(pid): level for pid, level in last.items()},
+        "verdict_owners": [[str(pid), level] for pid, level in finals],
         "people_expected": people_expected,
         "people_ok": None if people_expected is None else people == people_expected,
     }
@@ -277,9 +280,15 @@ def use_product_records(cfg: AppConfig) -> None:
     cfg.fusion.handover = True   # 손님끼리 건넨 것을 장부에 넣는다 (후속 70) — 든 손님이 경보, 건넨 손님은 확인 필요
 
 
-def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> None:
+def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> tuple[str, ...] | None:
     """실시간 경로(live_sim · live_run)의 센서 · 결제 설정 — judge_pair 가 --sensor · --payments 로 하는 것과 같게 (후속 87).
-    센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다."""
+    센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다.
+    lanes 가 None 이면 judge_pair 처럼 그 회차의 믿는 레인 (shoots.Shoot.sensor_lanes) — 못 믿는 레인까지 넣으면 fusion.sensor_other_agree 가
+    그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다 (후속 89).
+    **쓴 레인을 돌려준다 — 센서 입력(LiveSensorFeed)에도 이 값을 넘겨야 한다.** 판정 설정에서 뺀 레인의 기록이 입력으로 들어오면
+    그 종류는 카메라 개수에 센서 개수가 더해져 두 번 세어진다 (Codex 코드 리뷰 R1)."""
+    if lanes is None and SHOOT in shoots.SHOOTS:
+        lanes = shoots.get(SHOOT).sensor_lanes
     cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
                                if sensor and (lanes is None or lane in lanes)}
     if payments:
@@ -288,6 +297,7 @@ def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, 
             for key in ("share_surplus_payments", "partial_payment_alert"):
                 if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
                     setattr(cfg.risk, key, True)
+    return lanes
 
 
 def missing_model(cfg: AppConfig) -> Path | None:
@@ -349,6 +359,12 @@ def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_
         # 센서를 쓰는 판정(--sensor)은 종류별로 합친다 (후속 61, D-24): 센서 레인의 종류는 센서 개수만, 센서 없는 종류(애플사이다)는 카메라 개수.
         # 쓰는 레인만 남기는 것은 judge_pair 가 한다 (--sensor 가 없으면 비운다). 센서는 꺼낸 뒤 늦게 적는다 — 늦음은 정상(N) 영상에서 쟀다.
         cfg.fusion.sensor_kinds = dict(shoots.LANE_KIND)
+        # max 규칙의 예외 둘 (후속 89, 5차): 센서가 기록한 방문에서 개수 쓰는 카메라가 센서보다 더 본 것을 다른 카메라와 맞춰 본다.
+        #  - sensor_other_agree: 센서와 다른 카메라가 종류마다 같은 순변화면 더 본 것을 안 셈 (4차 1 N04 · 5차 12 방문)
+        #  - sensor_kind_swap: 센서가 B 를, 카메라가 A 를 더 봤고 다른 카메라는 A 를 안 봤으면 같은 물건 (4차 0 · 5차 3 방문)
+        # 센서 기록이 없으면(놓침일 수 있음 — 4차 S1) 예전 max 그대로. --set fusion.sensor_other_agree=false 등으로 끈다.
+        cfg.fusion.sensor_other_agree = True
+        cfg.fusion.sensor_kind_swap = True
         cfg.fusion.count_source = shoots.get(SHOOT).count_source   # 개수를 어느 카메라에서 — 카메라 자리마다 다르다 (3차 전체 카메라, 4차 선반 지도)
         cfg.fusion.sensor_lag_seconds = SENSOR_LAG_S
         cfg.fusion.slot_evidence = False   # 상품 모델이 진열 상품을 다 안다 — 칸 그림 비교는 방문에 안 붙인다 (후속 61, 4차 C16)
@@ -660,16 +676,19 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     detail_setup = yaml.safe_load((zdir / "angle0.yaml").read_text(encoding="utf-8"))
     slot_shelf = {z["name"]: detail_setup["shelves"][0]["name"] for z in detail_setup["zones"]}
     sensors = []
-    # 종류별 합침은 센서를 쓰는 레인의 종류에만 (--sensor 가 없거나 --sensor-lanes 에서 뺀 레인의 종류는 카메라가 센다)
+    # 쓸 레인: --sensor-lanes 로 준 것, 안 주면 그 회차의 믿을 수 있는 레인 (shoots.Shoot.sensor_lanes — 4차 L1·L2, 5차 L1~L3).
+    # 못 믿는 레인(4차 L3)을 넣으면 그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는 규칙(fusion.sensor_other_agree)이 진짜 꺼냄을 버린다
+    # (후속 89: 4차를 L1~L3 로 돌리면 T04 절도를 놓친다).
+    lanes = SENSOR_LANES if SENSOR_LANES is not None else (shoots.get(SHOOT).sensor_lanes if SHOOT in shoots.SHOOTS else None)
+    # 종류별 합침은 센서를 쓰는 레인의 종류에만 (--sensor 가 없거나 쓰지 않는 레인의 종류는 카메라가 센다)
     cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
-                               if sensor and (SENSOR_LANES is None or lane in SENSOR_LANES)}
+                               if sensor and (lanes is None or lane in lanes)}
     if sensor and SHOOT >= 3:
-        # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). SENSOR_LANES 로 레인 고름. 센서 로그가 있는 회차만 — 4차 (후속 84)
+        # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). lanes 로 레인 고름. 센서 로그가 있는 회차만 — 4 · 5차 (후속 84 · 89)
         import shoot3_eval
-        import shoots
         if not shoots.get(SHOOT).sensor:
             raise ValueError(shoots.NO_SENSOR.format(shoot=SHOOT))
-        sensors = shoot3_eval.load_sensor(LABELS / "sensor" / f"{pair}.csv", offset_ms, SENSOR_LANES)
+        sensors = shoot3_eval.load_sensor(LABELS / "sensor" / f"{pair}.csv", offset_ms, lanes)
     elif sensor:
         path = LABELS / "fake_sensor" / f"{pair}.csv"
         if path.exists():
@@ -991,7 +1010,7 @@ def main() -> int:
                     help="가장자리 규칙을 네 변 모두에 (늘 잘리는 변을 빼기 전, C-18 비교용)")
     ap.add_argument("--tentative", type=float, default=0.0, metavar="초",
                     help="전체 카메라 새 신원을 임시로 두고, 발이 매장 안 바닥에 이만큼 연속으로 있어야 정식으로 (C-11, run 단계)")
-    ap.add_argument("--sensor-lanes", help="4차 --sensor: 쓸 레인 쉼표 (기본 전부, 예: L1,L2)")
+    ap.add_argument("--sensor-lanes", help="--sensor: 쓸 레인 쉼표 (기본 그 회차의 믿을 수 있는 레인 — 4차 L1,L2 · 5차 L1,L2,L3)")
     ap.add_argument("--shoot", type=int, choices=sorted(RECORDS), default=2,
                     help="촬영 회차 (기본 2). 3 = 2026-11-11 3차, 4 = 2026-11-19 4차")
     ap.add_argument("--payments", action="store_true",

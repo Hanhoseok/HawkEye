@@ -1,0 +1,5 @@
+time_sec,wall_time,lane,product,event,before,after,delta,distance_mm,in_video,raw_sec,angle1_sec,start_sec
+4.92,16:44:19,L2,동과루,REMOVE,3,2,-1,248,1,4.92,4.83,4.066
+4.92,16:44:19,L3,애플사이다,REMOVE,2,1,-1,321,1,4.92,4.83,3.987
+7.92,16:44:22,L2,동과루,ADD,2,3,1,312,1,7.92,7.83,5.964
+8.92,16:44:23,L3,애플사이다,ADD,1,2,1,310,1,8.92,8.83,7.464

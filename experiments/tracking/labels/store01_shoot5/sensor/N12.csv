@@ -1,0 +1,2 @@
+time_sec,wall_time,lane,product,event,before,after,delta,distance_mm,in_video,raw_sec,angle1_sec,start_sec
+6.75,16:31:31,L2,동과루,REMOVE,3,2,-1,246,1,6.75,5.25,5.997

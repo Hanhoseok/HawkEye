@@ -1,0 +1,2 @@
+time_sec,wall_time,lane,product,event,before,after,delta,distance_mm,in_video,raw_sec,angle1_sec,start_sec
+10.18,16:33:43,L3,애플사이다,REMOVE,2,1,-1,312,1,10.18,10.02,4.727
