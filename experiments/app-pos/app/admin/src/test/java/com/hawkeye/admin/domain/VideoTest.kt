@@ -89,4 +89,31 @@ class VideoTest {
         assertEquals("cam1", LiveChoice.pick("cam9", "cam7", listOf("cam1")))
         assertEquals("cam9", LiveChoice.pick("cam9", "", emptyList()))   // 목록 받기 전: 요청 유지 (받은 뒤 다시 고름)
     }
+
+    @Test fun liveBothNeedsTwoCameras() {
+        assertTrue(LiveChoice.canBoth(2))
+        assertTrue(LiveChoice.canBoth(3))
+        assertFalse(LiveChoice.canBoth(1))
+        assertFalse(LiveChoice.canBoth(0))
+        assertTrue(LiveChoice.showBoth(both = true, count = 2))
+        assertFalse(LiveChoice.showBoth(both = true, count = 1))         // 저장된 값이 '함께'여도 카메라가 1대면 한 화면
+        assertFalse(LiveChoice.showBoth(both = false, count = 2))
+    }
+
+    @Test fun liveShownCameras() {
+        val third = Stream("cam3", url = "rtsp://h/cam3")
+        val two = listOf(withAi, noAi)
+        assertEquals(listOf(withAi, noAi), LiveChoice.shown(two, "cam2", both = true))             // 함께: 서버가 준 순서대로 두 대
+        assertEquals(listOf(withAi, noAi), LiveChoice.shown(two + third, "cam3", both = true))     // 3대여도 앞의 두 대
+        assertEquals(listOf(noAi), LiveChoice.shown(two, "cam2", both = false))
+        assertEquals(listOf(withAi), LiveChoice.shown(listOf(withAi), "cam1", both = true))        // 1대면 '함께'여도 그 하나
+        assertEquals(emptyList<Stream>(), LiveChoice.shown(two, "cam9", both = false))             // 고른 카메라가 없으면 빈 목록
+        assertEquals(emptyList<Stream>(), LiveChoice.shown(emptyList(), "cam1", both = true))
+    }
+
+    @Test fun aiSwitchChangesUrlOnlyWithAiAddress() {
+        assertTrue(LiveChoice.aiChangesUrl(withAi))
+        assertFalse(LiveChoice.aiChangesUrl(noAi))                                   // 주소가 그대로라 스위치를 바꿔도 다시 걸지 않는다
+        assertFalse(LiveChoice.aiChangesUrl(Stream("cam3", url = "rtsp://h/cam3", aiUrl = "")))
+    }
 }

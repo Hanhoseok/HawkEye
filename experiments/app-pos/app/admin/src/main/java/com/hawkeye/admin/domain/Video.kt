@@ -30,6 +30,18 @@ object LiveChoice {
         current in available -> current
         else -> available.first()
     }
+
+    /** 두 화면 '함께' 보기: 카메라가 2대 이상일 때만 칸을 보여 주고, 그때만 두 화면을 그린다. */
+    fun canBoth(count: Int): Boolean = count >= 2
+
+    fun showBoth(both: Boolean, count: Int): Boolean = both && canBoth(count)
+
+    /** 화면에 그릴 카메라: 함께면 서버가 준 순서의 앞 두 대, 아니면 고른 한 대 (목록에 없으면 빈 목록). */
+    fun shown(streams: List<Stream>, selected: String, both: Boolean): List<Stream> =
+        if (showBoth(both, streams.size)) streams.take(2) else listOfNotNull(streams.firstOrNull { it.cameraId == selected })
+
+    /** AI 스위치를 바꾸면 이 카메라의 재생 주소가 바뀌나 (AI 주소가 있는 카메라만). 바뀌는 화면만 다시 건다. */
+    fun aiChangesUrl(s: Stream): Boolean = url(s, true) != url(s, false)
 }
 
 /** 화면·로그에 보일 주소: 계정(user:pass@)을 지운다. 라이브 주소에는 보기 계정이 들어 있다. */
