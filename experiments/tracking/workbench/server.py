@@ -204,6 +204,8 @@ class Handler(RangeHandler):
                 return self._json(200, {"build": dict(builder.state), "job": dict(tuner.job if tuner else IDLE_JOB)})
             if path.startswith("/api/wb/tune") and tuner is None:
                 base = PROFILES[builder.shoot].name
+                if builder.key == builder.shoot:
+                    raise ValueError(f"'{builder.profile.name}'은 수치 조정을 아직 안 켰습니다 (workbench/data.py 의 can_tune)")
                 raise ValueError(f"'{builder.profile.name}'은 견줘 보는 화면이라 수치 조정이 없습니다 — 값은 {base}에서 바꿉니다 (적용한 값을 함께 씁니다)")
             if method == "GET" and path == "/api/wb/tune":
                 return self._json(200, tuner.page())

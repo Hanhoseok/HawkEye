@@ -1,7 +1,7 @@
 """분석 도구의 질문별 요약(workbench/analyze.py) — 기록만으로 계산하는 부분."""
 
 from workbench.analyze import analyze, card, presence, short_reason
-from workbench.data import natural
+from workbench.data import name_truth, natural
 
 
 def track(frames: dict, fps: float = 15.0, stride: int = 1, total: int = 300) -> dict:
@@ -258,3 +258,25 @@ def test_take_lens_separates_a_corrected_owner_from_a_hand_over():
     assert not any(t.startswith("손님끼리 건넨 것") for t in texts)
     row = next(r for r in take["rows"] if r["label"] == "행동 판정")
     assert row["segs"][0]["tone"] == "take" and "+1개" not in row["segs"][0]["tip"] and "손님 2 에게 적혀 있던 것" in row["segs"][0]["tip"]
+
+
+# ---------------------------------------------------------------------- 정답표가 없는 회차 (5차, 후속 93 덧붙임)
+
+def test_pair_scored_by_name_says_where_the_answer_came_from():
+    s = analyze(make(pair="T03", truth=name_truth("T03")), result())
+    assert s["set"] == "theft" and s["set_name"] == "절도" and s["by_name"] and not s["unscored"]
+    assert s["headline"] == "절도인데 놓침" and s["lenses"]["verdict"]["status"] == "bad"
+    assert "이름 첫 글자로 매김" in s["lenses"]["verdict"]["facts"][0]["text"]
+    assert card(s)["by_name"] and not card(s)["unscored"]
+    scored = analyze(make(), result())                       # 정답표에 있는 짝은 예전 그대로
+    assert not scored["by_name"] and "이름 첫 글자" not in scored["lenses"]["verdict"]["facts"][0]["text"]
+
+
+def test_pair_with_unknown_answer_is_shown_without_right_or_wrong():
+    """5차 L1 · S1: 정답표에도 없고 이름으로도 종류를 모른다 — 맞음 · 틀림을 말하지 않는다."""
+    s = analyze(make(pair="L1", truth=name_truth("L1")), result(expected="CLEAR", outcome="pass", correct=True, correct_last=True))
+    assert s["unscored"] and s["set"] is None and s["set_name"] == "채점 안 함" and s["headline"] == "채점 안 함"
+    verdict = s["lenses"]["verdict"]
+    assert verdict["status"] == "info" and "채점하지 않음" in verdict["facts"][0]["text"]
+    assert not any(f["text"].startswith("정답:") or "결과:" in f["text"] for f in verdict["facts"])
+    assert card(s)["unscored"]

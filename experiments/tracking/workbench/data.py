@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 28
+VERSION = 29
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -70,12 +70,15 @@ VERSION = 28
     (4차 N06: 22.95 → 23.77초, 정답 23.76초). 놓음 · 다시 집음 줄이 줄어든다. 최종 개수 · 판정은 그대로다.
 28: 두 카메라의 든 물건은 같은 시각에 함께 봤고 손이 어긋나지 않을 때만 한 물건이다 (후속 86) — 본 순서로 안 묶는다.
     held 줄이 늘고, 뒤에 함께 보여 합쳐진 줄은 counted = False · why = '다른 카메라가 센 물건과 같은 물건 — …초에 함께 봄' 이 된다.
-    최종 개수 · 판정은 그대로다."""
+    최종 개수 · 판정은 그대로다.
+29: 5차 보기를 더했다 (후속 93 덧붙임). 후속 89 (센서가 기록한 방문은 센서 · 다른 카메라와 맞춰 보고 셈) 때 번호를 안 올려 4차 보기가
+    옛 판정(40 / 42)으로 남아 있던 것도 이 번호로 다시 만들어진다 (41 / 42, N04). 정답표가 없는 회차는 이름 첫 글자로 세트 · 정답을 매기고 (카드의 by_name),
+    이름으로도 모르는 짝(5차 L1 · S1)은 채점에서 뺀다 (카드의 unscored — 점수 합계에 안 든다)."""
 RUN_KEY = "current"
 
 
 ADDED = ROOT / "labels" / "store01_dual" / "added.csv"
-BATCH_NAME = {"shoot2": "2차 촬영", "added": "추가한 영상", "shoot3": "3차 촬영", "shoot4": "4차 촬영"}
+BATCH_NAME = {"shoot2": "2차 촬영", "added": "추가한 영상", "shoot3": "3차 촬영", "shoot4": "4차 촬영", "shoot5": "5차 촬영"}
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,17 @@ PROFILES = {
                 ROOT / "outputs" / "sync_floor_shoot4" / "register.csv"), False,
                payment="결제 로그 (POS)", sensor_lanes=("L1", "L2"), payments=True,
                note="센서 로그(L1 · L2)와 결제 로그(POS)를 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 쓰고 카메라와 결제 로그로 셉니다."),
+    # 5차(2026-12-02)도 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 ~ L3, shoots.Shoot.sensor_lanes) + 결제 로그 (후속 89 의 기준, 40 / 41).
+    # 정답표(truth.csv)가 아직 없다 — 세트 · 정답은 이름 첫 글자로 매기고, 이름으로도 모르는 L1 · S1 은 채점에서 뺀다 (dual_eval.summarize 와 같게).
+    # 수치 조정은 안 켰다: 적용한 값 파일이 생기면 5차 기준 점수(baselines/shoot5_*)가 그 값으로 바뀐다 — 켤지는 사용자가 정한다 (4차는 2026-11-23 에 켬).
+    5: Profile(5, "5차 촬영", ROOT / "outputs" / "dual_eval_shoot5", ROOT / "labels" / "store01_shoot5",
+               ROOT / "zones" / "store01_shoot5", OUT / "shoot5", ROOT / "configs" / "store01_shoot5_judge.yaml",
+               (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot5" / n for n in
+                                        ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
+                ROOT / "outputs" / "sync_floor_shoot5" / "register.csv"), False,
+               payment="결제 로그 (POS)", sensor_lanes=("L1", "L2", "L3"), payments=True, can_tune=False,
+               note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표가 아직 없어 정답은 이름 첫 글자(T = 절도)로 매기고, "
+                    "L1 · S1 은 채점에서 뺍니다. 손님 수 정답도 없습니다. 수치 조정은 아직 안 켰습니다."),
 }
 """열쇠는 보기 번호 — 주소(#/3)와 요청(?shoot=3)에 쓴다. 회차의 기본 기록은 회차 번호 그대로이고,
 같은 회차의 다른 기록(견줘 보기)은 다른 번호를 쓴다 (Profile.shoot 는 그대로 회차)."""
@@ -209,8 +223,20 @@ def natural(pair: str) -> tuple:
     return ("NTC".find(pair[0]) % 9, [int(d) for d in digits])
 
 
+SET_BY_NAME = {"N": "normal", "T": "theft", "C": "complex"}
+"""정답표가 없는 짝의 세트 — 이름 첫 글자 (dual_eval.kind 와 같은 갈래). 그 밖의 글자(5차 L1 · S1)는 모름."""
+
+
+def name_truth(pair: str) -> dict:
+    """정답표에 없는 짝의 보기용 정답 줄. 세트는 이름 첫 글자로, 이름으로도 모르면 unscored (채점에서 뺀다)."""
+    kind = SET_BY_NAME.get(pair[:1])
+    return {"set": kind, "notes": "", "by_name": True, "unscored": kind is None}
+
+
 def totals(cards: list[dict]) -> dict:
-    """카드 묶음의 점수 — 갤러리 위쪽 숫자와 수치 조정의 전후 비교가 함께 쓴다 (dual_eval.summarize 와 같은 셈)."""
+    """카드 묶음의 점수 — 갤러리 위쪽 숫자와 수치 조정의 전후 비교가 함께 쓴다 (dual_eval.summarize 와 같은 셈).
+    정답을 모르는 짝(unscored)은 dual_eval.summarize 처럼 뺀다."""
+    cards = [c for c in cards if not c.get("unscored")]
     right = [c for c in cards if c["correct"]]
     counted = [c for c in cards if c["people_ok"] is not None]
     return {
@@ -388,9 +414,11 @@ class Builder:
         base = c["AppConfig"].load(ROOT / "config.yaml")
         table = c["SyncTable"].load(de.LABELS / "sync.csv")
         band = de.load_band_map()
-        with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
-            truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
-                     for r in c["csv"].DictReader(f)}
+        truth = {}
+        if (de.LABELS / "truth.csv").exists():      # 정답표가 아직 없는 회차(5차)는 이름 첫 글자로 매긴다 (dual_eval.score)
+            with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
+                truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
+                         for r in c["csv"].DictReader(f)}
         run_dir = self.records_dir().name
         added = added_names() if self.profile.can_add else set()
         home = f"shoot{self.shoot}"
@@ -409,6 +437,8 @@ class Builder:
                 if built is None:
                     continue
                 data, result = built
+                if not data["truth"]:
+                    data["truth"] = name_truth(pair)
                 data["shoot"] = self.shoot
                 data["labels"] = label_store.load(pair, self.events_dir())              # 사람이 적은 정답 (없으면 빈 것)
                 data["payment_labels"] = label_store.load_payments(pair, self.payments_file())
@@ -502,7 +532,7 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="바뀌지 않은 짝도 다시 만든다")
     ap.add_argument("--only", help="짝 이름 (쉼표)")
     ap.add_argument("--shoot", type=int, choices=sorted(PROFILES), default=2,
-                    help=f"보기 번호 — 2 · 3 · 4 는 촬영 회차 (3차 · 4차는 상품 모델 기록, 4차는 센서 + 결제 로그 판정), "
+                    help=f"보기 번호 — 2 · 3 · 4 · 5 는 촬영 회차 (3차부터 상품 모델 기록, 4 · 5차는 센서 + 결제 로그 판정), "
                          f"{SHOOT3_PREV} 은 3차의 바로 전 판정 (기본 2)")
     ap.add_argument("--prune", action="store_true", help="없앤 옛 보기가 남긴 보기 데이터 폴더를 지우고 끝낸다 (다시 만들 수 있는 것만 들어 있다)")
     args = ap.parse_args()

@@ -16,7 +16,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from workbench import intake  # noqa: E402
 from workbench.analyze import _duration, lens_link, locate, presence  # noqa: E402
 from workbench import data as wb_data  # noqa: E402
-from workbench.data import MAX_VIEWS, PROFILES, SHOOT3_PREV, Builder, check_views, main_views, stale_outputs, views_of  # noqa: E402
+from workbench.data import (MAX_VIEWS, PROFILES, SHOOT3_PREV, Builder, check_views, main_views, name_truth,  # noqa: E402
+                            stale_outputs, totals, views_of)
 from workbench.tune import changed_values, knobs_for  # noqa: E402
 
 
@@ -109,12 +110,12 @@ def test_previous_view_judges_the_same_records_from_video_only():
     assert three.can_tune and not prev.can_tune and not prev.can_add        # 적용한 값을 함께 쓰므로 여기서는 못 바꾼다
     assert prev.note and three.note and prev.thumbs == three.out / "thumbs"
     assert Builder(SHOOT3_PREV).signature("C01") != Builder(3).signature("C01")       # 넣는 입력이 다르면 다시 만든다
-    assert main_views() == [2, 3, 4]
+    assert main_views() == [2, 3, 4, 5]
 
 
 def test_each_shoot_keeps_at_most_two_views(monkeypatch):
     """사용자 규칙 (2026-11-20): 분석 도구의 보기는 회차마다 최신 2개 — 지금 기준과 바로 전 판정."""
-    assert MAX_VIEWS == 2 and set(PROFILES) == {2, 3, 4, SHOOT3_PREV}
+    assert MAX_VIEWS == 2 and set(PROFILES) == {2, 3, 4, 5, SHOOT3_PREV}
     assert views_of(3) == [3, SHOOT3_PREV] and views_of(2) == [2]
     check_views()
     monkeypatch.setitem(PROFILES, 32, dataclasses.replace(PROFILES[SHOOT3_PREV], out=PROFILES[3].out.with_name("shoot3_third")))
@@ -164,10 +165,11 @@ def test_thumbnail_is_copied_from_the_base_view(tmp_path):
 def test_server_never_opens_on_a_compare_view_and_has_no_tuner_for_it(monkeypatch):
     from workbench import server
     assert SHOOT3_PREV in server.BUILDERS and SHOOT3_PREV not in server.TUNERS
-    assert set(server.TUNERS) == {2, 3, 4}                               # 4차도 수치 조정 (후속 65)
+    assert set(server.TUNERS) == {2, 3, 4}                               # 4차도 수치 조정 (후속 65). 5차는 아직 안 켬
+    assert 5 in server.BUILDERS and 5 not in server.TUNERS
     for key, b in server.BUILDERS.items():
         monkeypatch.setattr(b, "pairs", lambda key=key: ["C01"])            # 모든 보기에 기록이 있다고 치고
-    assert server.shoot_of(None, None) == 4                                 # 처음 여는 화면은 가장 최근 회차
+    assert server.shoot_of(None, None) == 5                                 # 처음 여는 화면은 가장 최근 회차
     assert server.shoot_of(str(SHOOT3_PREV)) == SHOOT3_PREV           # 골라서 여는 것은 된다
     with pytest.raises(ValueError):
         server.shoot_of("30")
@@ -264,3 +266,37 @@ def test_set_offset_writes_that_shoots_table_and_keeps_the_previous_manual_value
     again = (tmp_path / "sync.csv").read_text(encoding="utf-8")
     assert ",50.0,manual,me," in again
     assert again.count("분석 도구에서 다시 맞춤") == 1 and "+15ms" in again                                # 처음 값이 남고, 메모는 쌓이지 않는다
+
+
+# ---------------------------------------------------------------------- 5차 — 정답표가 아직 없는 회차 (후속 93 덧붙임)
+
+def test_shoot5_view_judges_like_the_score_script():
+    """5차 보기 = 회귀 검사의 '센서 + 결제' 와 같은 입력: 그 회차의 믿는 센서 레인 전부 + 결제 로그."""
+    import dual_eval as de
+    import shoots
+    five = PROFILES[5]
+    assert five.shoot == 5 and views_of(5) == [5] and five.out == PROFILES[4].out.with_name("shoot5")
+    assert five.records == de.ROOT / "outputs" / de.RECORDS[5] and five.labels == shoots.get(5).labels
+    assert five.sensor_lanes == tuple(shoots.get(5).sensor_lanes) == ("L1", "L2", "L3") and five.payments
+    assert five.judge_file.name == de.JUDGE_FILES[5]
+    assert not five.can_add and not five.can_tune          # 수치 조정은 사용자가 켜기로 정할 때까지 끔
+    assert five.overrides == () and five.note
+
+
+def test_pairs_without_a_truth_row_are_set_by_name_and_unknown_ones_are_unscored():
+    assert name_truth("T03") == {"set": "theft", "notes": "", "by_name": True, "unscored": False}
+    assert name_truth("N10-1")["set"] == "normal" and name_truth("C21")["set"] == "complex"
+    for pair in ("L1", "S1"):                              # 이름으로도 종류를 모른다 — dual_eval.kind 의 '기타'
+        assert name_truth(pair)["set"] is None and name_truth(pair)["unscored"]
+
+
+def test_totals_leave_out_unscored_cards():
+    def one(pair, kind, correct, unscored=False):
+        return {"pair": pair, "set": kind, "correct": correct, "correct_last": correct, "no_verdict": False,
+                "people_ok": None, "labeled": None, "unscored": unscored}
+    cards = [one("N01", "normal", True), one("T03", "theft", False), one("L1", None, True, unscored=True)]
+    t = totals(cards)
+    assert t["n"] == 2 and t["correct"] == 1 and t["people_n"] == 0
+    assert t["by_set"]["theft"] == {"n": 1, "correct": 0} and t["by_set"]["normal"] == {"n": 1, "correct": 1}
+    assert totals([one("N01", "normal", True)])["n"] == 1      # 옛 카드(unscored 칸 없음)도 그대로 센다
+    assert totals([{k: v for k, v in one("N01", "normal", True).items() if k != "unscored"}])["n"] == 1

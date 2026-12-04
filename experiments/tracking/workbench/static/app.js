@@ -27,6 +27,7 @@ const ZONE_NAME = { shelf: "선반 앞", counter: "계산대", door: "출구", o
 const ZONE_COLOR = { SHELF: "#f08c00", CHECKOUT: "#0ca678", EXIT: "#e03131", OUTSIDE: "#868e96", OTHER: "#4c6ef5" };
 const LEVEL_NAME = { HIGH_RISK: "경보", REVIEW: "확인 필요", CLEAR: "통과" };
 const OUTCOME_TONE = { hit: "ok", pass: "ok", miss: "bad", false_alarm: "bad", no_verdict: "warn" };
+const toneOf = c => c.unscored ? "info" : OUTCOME_TONE[c.outcome];   // 정답을 모르는 짝은 맞음 · 틀림 색을 안 쓴다
 
 const view = document.getElementById("view");
 const crumbs = document.getElementById("crumbs");
@@ -114,7 +115,7 @@ async function loadIndex() {
 /* ------------------------------------------------------------------ 갤러리 */
 const FILTERS = [
   ["all", "전체", () => true],
-  ["wrong", "틀린 것", c => !c.correct],
+  ["wrong", "틀린 것", c => !c.correct && !c.unscored],
   ["silent", "판정 없음", c => c.no_verdict],
   ["labeled", "정답 적은 것", c => Boolean(c.labeled)],
   null,
@@ -178,7 +179,7 @@ function drawGallery(index) {
       stat("맞은 영상", t.correct, t.n, `판정이 실제로 나와서 맞은 것은 ${t.correct_decided}`),
       stat("절도를 잡음", theft.correct, theft.n, `정상 ${normal.correct}/${normal.n} · 복합 ${complex.correct}/${complex.n}`),
       stat("판정이 안 나온 영상", t.no_verdict, t.n, "영상이 끝날 때 손님이 아직 화면에 있음"),
-      stat("손님 수 맞음", t.people_ok, t.people_n, "정답표의 손님 수와 비교"),
+      stat("손님 수 맞음", t.people_ok, t.people_n, t.people_n ? "정답표의 손님 수와 비교" : "손님 수 정답이 아직 없음"),
       labelStat(t.labeled, t.n)));
     kids.push(h("div", { class: "filters" }, FILTERS.map(f => f === null ? h("span", { class: "gap" }) :
       h("button", { class: "chip", "aria-pressed": String(app.filter === f[0]), onclick: () => { app.filter = f[0]; drawGallery(index); } },
@@ -220,7 +221,7 @@ function stat(k, a, b, s) {
 }
 
 function card(c, index) {
-  const tone = OUTCOME_TONE[c.outcome];
+  const tone = toneOf(c);
   const meta = [`손님 ${c.people}명`];
   if (c.link_pct != null) meta.push(`짝 ${c.link_pct}%`);
   meta.push(`물건 ${c.taken}개`);
@@ -340,7 +341,7 @@ class Player {
     view.replaceChildren(
       h("div", { class: "head" },
         h("h1", {}, s.pair), h("span", { class: "tag" }, s.set_name),
-        h("span", { class: `pill ${OUTCOME_TONE[s.outcome]}` }, s.headline),
+        h("span", { class: `pill ${toneOf(s)}` }, s.headline),
         h("span", { class: "muted" }, s.reason),
         this.draft ? null : h("div", { class: "nav" },
           h("button", { class: "btn", disabled: i <= 0, onclick: () => go(-1) }, "‹ 이전 영상"),

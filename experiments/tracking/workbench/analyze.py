@@ -23,6 +23,8 @@ HEADLINE = {
     "hit": "절도를 잡음", "miss": "절도인데 놓침", "false_alarm": "정상인데 경보",
     "pass": "정상 통과", "no_verdict": "판정 없음",
 }
+UNSCORED = "채점 안 함"
+"""정답표에도 없고 이름 첫 글자로도 종류를 모르는 짝 (5차 L1 · S1) 의 카드 머리말 · 세트 이름."""
 LEVEL_NAME = {"HIGH_RISK": "경보", "REVIEW": "확인 필요", "CLEAR": "통과", "WARNING": "출구 경고"}
 TONE = {"HIGH_RISK": "bad", "REVIEW": "warn", "CLEAR": "ok"}
 NO_LINK_TRUTH = "짝이 맞는지는 정답이 없어 채점하지 못함 — 두 화면의 같은 색 상자가 같은 사람인지 눈으로 확인"
@@ -454,8 +456,13 @@ def lens_verdict(data: dict, result: dict, customers: set[int], dwell_seconds: f
     facts, rows, log = [], [], []
     outcome, expected = result["outcome"], result["expected"]
     answer = "미결제로 나감 (경보가 나야 함)" if expected == "HIGH_RISK" else "정상 (경보가 없어야 함)"
-    facts.append({"level": "ok" if result["correct"] and not result["no_verdict"] else ("warn" if result["correct"] else "bad"),
-                  "text": f"정답: {answer} · 결과: {HEADLINE[outcome]}"})
+    truth = data.get("truth") or {}
+    if truth.get("unscored"):       # 정답표에도 없고 이름으로도 모르는 짝 — 맞음 · 틀림을 말하지 않는다
+        facts.append({"level": "info", "text": "정답을 몰라 채점하지 않음 (정답표 없음) — 아래 판정은 프로그램이 낸 것 그대로"})
+    else:
+        source = " (정답표 없음 — 이름 첫 글자로 매김)" if truth.get("by_name") else ""
+        facts.append({"level": "ok" if result["correct"] and not result["no_verdict"] else ("warn" if result["correct"] else "bad"),
+                      "text": f"정답{source}: {answer} · 결과: {HEADLINE[outcome]}"})
     finals = [e for e in data["events"] if e["level"] != "WARNING"]
     last_by: dict[int, dict] = {}
     for e in finals:
@@ -504,6 +511,8 @@ def lens_verdict(data: dict, result: dict, customers: set[int], dwell_seconds: f
     facts.append({"level": "info", "knob": "risk.dwell_pay_seconds" if dwell_seconds else None,
                   "text": f"{' · '.join(bits)}. {basis}"})
     status = "bad" if not result["correct"] else ("warn" if result["no_verdict"] else "ok")
+    if truth.get("unscored"):
+        status = "info"     # 정답 없음 (눈으로 확인)
     return {"status": status, "facts": facts, "rows": rows, "log": sorted(log, key=lambda r: r["ms"])}
 
 
@@ -676,8 +685,12 @@ def analyze(data: dict, result: dict, dwell_seconds: float | None = 1.5) -> dict
     if result["outcome"] == "miss" and result["no_verdict"]:
         headline = "절도인데 판정 없음"
     truth = data.get("truth") or {}
+    unscored = bool(truth.get("unscored"))
+    if unscored:
+        headline = UNSCORED
     return {
-        "pair": data["pair"], "set": truth.get("set"), "set_name": SET_NAME.get(truth.get("set"), "?"),
+        "pair": data["pair"], "set": truth.get("set"), "set_name": UNSCORED if unscored else SET_NAME.get(truth.get("set"), "?"),
+        "unscored": unscored, "by_name": bool(truth.get("by_name")),
         "notes": truth.get("notes", ""), "expected": expected, "outcome": result["outcome"], "headline": headline,
         "reason": short_reason(data, result), "correct": result["correct"], "correct_last": result["correct_last"],
         "no_verdict": result["no_verdict"], "verdicts": result["verdicts"],
@@ -697,7 +710,8 @@ def analyze(data: dict, result: dict, dwell_seconds: float | None = 1.5) -> dict
 def card(summary: dict) -> dict:
     """갤러리 카드용으로 줄인 것 (타임라인·기록은 뺀다)."""
     keep = ("pair", "set", "set_name", "expected", "outcome", "headline", "reason", "correct", "correct_last",
-            "no_verdict", "verdicts", "people", "people_expected", "people_ok", "link_pct", "taken", "duration_ms", "labeled")
+            "no_verdict", "verdicts", "people", "people_expected", "people_ok", "link_pct", "taken", "duration_ms", "labeled",
+            "unscored", "by_name")
     out = {k: summary[k] for k in keep}
     out["status"] = {name: summary["lenses"][name]["status"] for name in LENSES}
     return out
