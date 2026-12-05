@@ -47,7 +47,7 @@ export function levelLabel(level) {
 }
 
 export function resolutionLabel(r) {
-  return { paid_confirmed: "결제 확인 완료", false_alarm: "잘못된 알림" }[r] ?? "-";
+  return { theft_recorded: "절도 기록", paid_confirmed: "정상 결제 처리", false_alarm: "잘못된 알림" }[r] ?? "-";
 }
 
 export function stateLabel(state, resolution) {

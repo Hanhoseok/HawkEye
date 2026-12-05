@@ -132,7 +132,25 @@ tmux kill-session -t hawkeye    # 모두 끄기
 ```bash
 relay/replay-server.sh cam1.mp4 cam2.mp4 --offset-ms 1500   # cam2 에서 같은 장면이 1.5초 뒤에 나오면 +1500
 relay/replay-server.sh cam1.mp4 cam2.mp4 --dry-run          # 명령만 보기
+relay/replay-server.sh cam1.mp4 cam2.mp4 --lead-sec 25 --tail-sec 8   # 첫 장면을 25초 멈춰 보낸 뒤 본 영상, 끝에 마지막 장면 8초
 ```
+
+### 시연 다시 돌리기 — 흘리기 + 탐지를 한 번에
+
+그날 시연을 촬영 없이 다시 본다. 앱에는 폰이 송출할 때와 똑같이 라이브 · AI 화면 · 경보가 나온다.
+
+```bash
+export HAWKEYE_API_KEY=…                       # 경보 서버 키 (deploy/.env 의 값)
+python3 deploy/demo_replay.py cam1.mp4 cam2.mp4 --setup <그날 세팅 이름|latest>     --sensor events.jsonl --origin 2026-12-03T10:13:49.5+00:00     # 그날의 센서 기록과 영상 첫 장면의 그날 시각
+python3 deploy/demo_replay.py cam1.mp4 cam2.mp4 --setup latest --video-only   # 센서 · 결제 없이 영상만으로 판정
+python3 deploy/demo_replay.py … --dry-run                                     # 무엇을 할지만 보기
+```
+
+- 두 영상은 같은 순간에 시작하게 잘라 둔다. 첫 장면을 `--lead-sec`(기본 25초) 동안 멈춰 보내는 사이 탐지가 모델을 올리고 붙는다 — 본 영상 2초 전까지 못 붙으면 멈춘다.
+- 센서 · 결제 기록은 시각을 지금으로 옮겨 **시연 전용 폴더**(`--run-dir`, 기본 `~/hawkeye/demo/run`)에 제때 넣는다. 진짜 수신 폴더는 건드리지 않는다.
+- cam1 · cam2 에 송출이 있거나 탐지가 이미 돌고 있으면 시작하지 않는다. 흘린 영상은 평소처럼 녹화된다.
+- 흘리기가 끝나면 탐지를 정상 종료시켜 마지막 판정 · 경보를 내보낸다. 못 보낸 경보가 있으면 종료 코드 1 (내용은 탐지 기록 폴더의 `alerts_unsent.jsonl`).
+- 탐지 코드 · 파이썬 위치: `--tracking` · `--python` 또는 `HAWKEYE_TRACKING` · `HAWKEYE_TRACKING_PYTHON`. 시험: `python -m pytest deploy/tests`.
 
 파일을 그대로 복사하지 않고 안드로이드가 확실히 트는 형식(H.264 Main, yuv420p, B-프레임 없음, 1초 키프레임, 5Mbps)으로
 다시 인코딩한다 (폰 녹화가 HEVC 일 수 있음). GPU 인코더가 안 되면 libx264 로 바꾼다.

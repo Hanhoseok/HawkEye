@@ -28,14 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
-import androidx.media3.ui.PlayerView
 import com.hawkeye.admin.AppGraph
 import com.hawkeye.admin.data.Stream
 import com.hawkeye.admin.domain.Backoff
@@ -57,6 +55,7 @@ import kotlinx.coroutines.delay
  * - 카메라 전환(cam1 전체 · cam2 선반)과 두 카메라를 위아래로 같이 보는 '함께' (카메라가 2대 이상일 때)
  * - 'AI 탐지 화면' 스위치와 '함께'는 마지막 선택을 기억한다
  * - 끊기면 버튼 없이 다시 연결 (1초부터 2배씩, 최대 30초) — 화면마다 따로. 화면을 나가면 멈춘다.
+ * - 영상을 누르면 전체 화면 버튼이 나온다 (화면마다 따로). 전체 화면에서도 같은 재생기라 끊기지 않는다.
  * - 주소에는 보기 계정이 들어 있어 화면에 표시하지 않는다 (시연 화면 녹화에 찍히지 않게).
  */
 @Composable
@@ -213,11 +212,8 @@ private fun LiveFeed(stream: Stream, ai: Boolean, state: FeedState, label: Boole
         player.playWhenReady = true
     }
 
-    VideoFrame {
-        AndroidView(
-            factory = { PlayerView(it).apply { this.player = player; useController = false } },
-            modifier = Modifier.fillMaxSize(),
-        )
+    // 가림막 · 이름표는 영상 위 덧그림으로 넘긴다 — 전체 화면에서도 같이 나온다.
+    VideoFrame { PlayerSurface(player, Modifier.fillMaxSize(), seekable = false) {
         when {
             state.failed && showingAi -> Veil(Icons.Rounded.VisibilityOff, "AI 화면을 받을 수 없어요", "탐지 프로그램이 돌 때만 나와요")
             state.failed -> Veil(Icons.Rounded.VideocamOff, "${cameraLabel(stream.cameraId)} 송출이 멈췄어요",
@@ -229,5 +225,5 @@ private fun LiveFeed(stream: Stream, ai: Boolean, state: FeedState, label: Boole
             VideoTag("실시간", Modifier.align(Alignment.BottomStart).padding(10.dp), live = true)
             if (showingAi) VideoTag("AI", Modifier.align(Alignment.BottomEnd).padding(10.dp), light = true)
         }
-    }
+    } }
 }

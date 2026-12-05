@@ -46,14 +46,16 @@ class Settings:
     disk_path: Path | None = None
     """여유 공간을 볼 폴더 (녹화 폴더). 없으면 DB 폴더."""
     min_free_gb: float = 100.0
-    clip_before_sec: float = 20.0
-    clip_after_sec: float = 10.0
+    clip_before_sec: float = 30.0
+    clip_after_sec: float = 5.0
     flush_delay_sec: float = 2.0
     clip_cache_gb: float = 20.0
     clip_cache_days: float = 7.0
-    chunk_cache_gb: float = 5.0
+    chunk_cache_gb: float = 10.0
+    """지난 영상 조각 캐시. 10분 조각 하나가 400MB 안팎이다 (1080p 5Mbps)."""
     chunk_cache_hours: float = 1.0
-    max_chunk_sec: float = 120.0
+    max_chunk_sec: float = 600.0
+    """지난 영상 한 조각의 최대 길이. 앱은 10분 조각으로 본다."""
     library_dir: Path | None = None
     publish: list[dict[str, str]] = field(default_factory=list)
     """관리자 앱 촬영 탭이 영상을 보낼 SRT 주소 (송출 계정 포함). [{"camera_id": "cam1", "url": "srt://..."}]
@@ -65,6 +67,13 @@ class Item(BaseModel):
     name: str
     taken: int
     paid: int
+
+
+class Kind(BaseModel):
+    """손님이 지금 가진 물건 한 종류. name 은 상품 모델의 이름(예: cantata), 종류를 모르면 "?"."""
+
+    name: str
+    count: int
 
 
 class EventIn(BaseModel):
@@ -86,6 +95,8 @@ class EventIn(BaseModel):
     reason: str = ""
     identity_check: float | None = None
     items: list[Item] | None = None
+    kinds: list[Kind] | None = None
+    """가진 물건의 종류별 개수. 결제는 종류별로 알 수 없어 items(가져감/결제) 와 따로 둔다."""
 
 
 class EventBody(BaseModel):
@@ -95,8 +106,12 @@ class EventBody(BaseModel):
     snapshot_jpeg_b64: str | None = None
 
 
+Resolution = Literal["paid_confirmed", "false_alarm", "theft_recorded"]
+"""관리자 처리: 정상 결제 처리 / 잘못된 알림 / 절도 기록 (앱의 '확인 및 기록' — 경보 화면 아래 절도 기록 목록에 모인다)."""
+
+
 class ResolutionIn(BaseModel):
-    resolution: Literal["paid_confirmed", "false_alarm"]
+    resolution: Resolution
     note: str | None = None
 
 
@@ -227,8 +242,10 @@ def create_app(settings: Settings, *, playback_transport: httpx.BaseTransport | 
 
     @app.get("/api/cases", dependencies=auth)
     def list_cases(state: str | None = None, updated_since: str | None = None,
-                   limit: int = Query(default=100, ge=1, le=1000)) -> list[dict[str, Any]]:
-        return store.list_cases(state, updated_since, limit)
+                   limit: int = Query(default=100, ge=1, le=1000), resolution: Resolution | None = None,
+                   updated_before: str | None = None) -> list[dict[str, Any]]:
+        """최신순. resolution = 그 처리의 사건만 (절도 기록 목록), updated_before = 그 시각보다 옛 것 (다음 쪽 이어 받기)."""
+        return store.list_cases(state, updated_since, limit, resolution, updated_before)
 
     @app.get("/api/cases/{case_id}", dependencies=auth)
     def get_case(case_id: int) -> dict[str, Any]:
@@ -302,7 +319,7 @@ def create_app(settings: Settings, *, playback_transport: httpx.BaseTransport | 
                 "spans": [{"start": rfc3339(s.start), "duration": s.duration} for s in spans]}
 
     @app.get("/api/recordings/{camera_id}/video", dependencies=auth)
-    def recording_video(camera_id: str, start: str, duration: float = Query(default=60.0)) -> Any:
+    def recording_video(camera_id: str, start: str, duration: float = Query(default=600.0)) -> Any:
         rec = need_recordings()
         check_camera(camera_id)
         start_dt = parse_abs_time(start)

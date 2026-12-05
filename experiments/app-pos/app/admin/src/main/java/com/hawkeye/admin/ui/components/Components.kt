@@ -1,5 +1,13 @@
 package com.hawkeye.admin.ui.components
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -508,7 +516,10 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
 
 data class BarMark(val at: Float, val exact: Boolean, val color: Color)
 
-/** 녹화 구간을 칠하고 경보 시각에 세로선을 긋는 막대. cursor = 재생 위치. */
+/**
+ * 녹화 구간을 칠하고 경보 시각에 세로선을 긋는 막대. cursor = 재생 위치, dividers = 10분 조각의 경계.
+ * onSeek 를 주면 누르거나 끌어서 그 자리(0~1)로 간다 — 끄는 동안은 손잡이만 따라오고 손을 떼면 옮긴다.
+ */
 @Composable
 fun TimeBar(
     segments: List<Pair<Float, Float>>,
@@ -517,24 +528,43 @@ fun TimeBar(
     modifier: Modifier = Modifier,
     cursor: Float? = null,
     barHeight: Dp = 28.dp,
+    dividers: List<Float> = emptyList(),
+    onSeek: ((Float) -> Unit)? = null,
 ) {
     val c = Hawk.colors
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val seek = rememberUpdatedState(onSeek)
+    val touch = if (onSeek == null) Modifier else Modifier
+        .pointerInput(Unit) { detectTapGestures { at -> seek.value?.invoke((at.x / size.width).coerceIn(0f, 1f)) } }
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { at -> drag = (at.x / size.width).coerceIn(0f, 1f) },
+                onHorizontalDrag = { change, _ -> drag = (change.position.x / size.width).coerceIn(0f, 1f) },
+                onDragEnd = { drag?.let { seek.value?.invoke(it) }; drag = null },
+                onDragCancel = { drag = null },
+            )
+        }
     Column(modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(barHeight + 12.dp), contentAlignment = Alignment.CenterStart) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(barHeight + 12.dp).then(touch), contentAlignment = Alignment.CenterStart) {
             val w = maxWidth
             Box(Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(8.dp)).background(c.fill)) {
                 segments.forEach { (s, e) ->
                     Box(Modifier.offset(x = w * s).width((w * (e - s)).coerceAtLeast(2.dp)).fillMaxHeight()
                         .clip(RoundedCornerShape(6.dp)).background(c.brand.copy(alpha = 0.45f)))
                 }
+                dividers.filter { it > 0f && it < 1f }.forEach { d ->
+                    Box(Modifier.offset(x = w * d).width(1.dp).fillMaxHeight().background(c.surf))
+                }
             }
             marks.forEach { m ->
                 val mod = Modifier.offset(x = w * m.at - 1.5.dp).width(3.dp).height(barHeight + 8.dp).clip(RoundedCornerShape(2.dp))
                 if (m.exact) Box(mod.background(m.color)) else Box(mod.border(1.dp, m.color, RoundedCornerShape(2.dp)))
             }
-            if (cursor != null) {
-                Box(Modifier.offset(x = w * cursor - 1.dp).width(2.dp).height(barHeight + 12.dp).background(c.text))
-                Box(Modifier.offset(x = w * cursor - 5.dp, y = -(barHeight / 2 + 6.dp)).size(10.dp).background(c.text, CircleShape))
+            val at = drag ?: cursor
+            if (at != null) {
+                val thumb = if (onSeek == null) 10.dp else if (drag != null) 18.dp else 14.dp
+                Box(Modifier.offset(x = w * at - 1.dp).width(2.dp).height(barHeight + 12.dp).background(c.text))
+                Box(Modifier.offset(x = w * at - thumb / 2, y = -(barHeight / 2 + 6.dp)).size(thumb).background(c.text, CircleShape))
             }
         }
         if (ticks.isNotEmpty()) {

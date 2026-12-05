@@ -81,9 +81,8 @@ fun diskWarning(h: Health?): String? {
 /** 아직 녹화 중인 클립을 다시 물어보기까지 기다릴 시간 (서버 Retry-After, 1~10초). */
 fun retryDelayMs(retryAfterSec: Int): Long = retryAfterSec.coerceIn(1, 10) * 1000L
 
-/** 지난 영상 화면: 1분 조각으로 앞뒤 이동, 재생 위치 ↔ 실제 시각. 시각은 UTC ISO8601 로 서버와 주고받는다. */
+/** 지난 영상 화면: 재생 위치 ↔ 실제 시각. 시각은 UTC ISO8601 로 서버와 주고받는다. 조각 나누기는 RecordingPieces. */
 object RecordingNav {
-    const val CHUNK_SEC = 60
     private val iso = DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
     fun format(t: Instant): String = OffsetDateTime.ofInstant(t, ZoneOffset.UTC).format(iso)

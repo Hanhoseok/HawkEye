@@ -68,7 +68,7 @@
 3. WARNING 상태에서 CLEAR가 오면 `auto_cleared` (조용히 갱신, 폰 알림 지움).
 4. 같은 순위거나 내려가면 숫자·사진만 갱신 (알림 없음). 이미 확정된 단계(REVIEW/HIGH_RISK)는 CLEAR로 내리지 않는다.
 
-관리자 처리: `paid_confirmed`(결제 확인 완료) / `false_alarm`(잘못된 알림). 처리 이력은 모두 남긴다.
+관리자 처리: `theft_recorded`(절도 기록 — 앱의 '확인 및 기록') / `paid_confirmed`(정상 결제 처리) / `false_alarm`(잘못된 알림). 셋 다 상태는 `resolved` 다. 처리는 다시 할 수 있고 (절도 기록 → 정상 결제 처리) 이력은 모두 남긴다. 절도 기록은 앱 경보 화면 아래 '절도 기록' 목록에 모이고, 거기서 클립을 폰에 내려받을 수 있다.
 
 ## 5. API
 
@@ -77,15 +77,15 @@
 | 메서드 | 경로 | 용도 |
 |---|---|---|
 | `POST` | `/api/events` | 탐지 쪽 → 경보 하나 (아래 형식) |
-| `GET` | `/api/cases` | 사건 목록. `state`, `updated_since`(ISO8601), `limit` |
+| `GET` | `/api/cases` | 사건 목록(최신순). `state`, `updated_since`(ISO8601), `limit`, `resolution`(그 처리의 사건만), `updated_before`(그보다 옛 것 — 다음 쪽) |
 | `GET` | `/api/cases/{id}` | 사건 상세 + 경보 이력 + 처리 이력 |
-| `POST` | `/api/cases/{id}/resolution` | `{"resolution": "paid_confirmed" \| "false_alarm", "note": "..."}` |
+| `POST` | `/api/cases/{id}/resolution` | `{"resolution": "theft_recorded" \| "paid_confirmed" \| "false_alarm", "note": "..."}` |
 | `GET` | `/api/events/{id}/snapshot.jpg` | 장면 사진 |
 | `GET` | `/api/stats` | 상태·처리별 개수 (오경보율 계산용) |
 | `GET` | `/api/config` | 앱 설정 (라이브·AI 화면 RTSP 주소, 송출 중 여부, 녹화 기능 켜짐) |
 | `GET` | `/healthz` | 상태 확인 + 디스크 여유 (`degraded` = 여유 부족) |
 | `GET` | `/api/recordings` | 녹화 구간 목록. `camera_id`, `start`·`end`(ISO8601+오프셋, 기본 최근 24시간) — §10 |
-| `GET` | `/api/recordings/{camera_id}/video` | 지난 영상 MP4. `start`, `duration`(1~120초) — §10 |
+| `GET` | `/api/recordings/{camera_id}/video` | 지난 영상 MP4. `start`, `duration`(1~600초, 앱은 10분 조각으로 요청) — §10 |
 | `GET` | `/api/cases/{id}/clips` | 사건 클립 정보 (기준 시각, 구간, 카메라별 녹화 여부) — §10 |
 | `GET` | `/api/cases/{id}/clips/{camera_id}.mp4` | 사건 클립 MP4 — §10 |
 | `GET` | `/api/publish` | 촬영 탭이 영상을 보낼 SRT 주소 `{targets:[{camera_id,url}]}`. API 키가 설정된 서버만 (`503 publish_unavailable`) — §12 |
@@ -104,13 +104,16 @@
     "timestamp": "00:00:34.766", "time_sec": 34.766, "bbox": [610, 280, 780, 700],
     "taken": 2, "paid": 1, "unpaid": 1, "take_frames": [[812, 840]],
     "reason": "...", "identity_check": 0.82,
-    "items": [{"name": "과자", "taken": 2, "paid": 1}]
+    "items": [{"name": "과자", "taken": 2, "paid": 1}],
+    "kinds": [{"name": "cantata", "count": 1}, {"name": "?", "count": 1}]
   },
   "snapshot_jpeg_b64": "<선택: base64 JPEG>"
 }
 ```
 
 `items`는 선택 항목이다. 왕규원 선반 지도 3단계(품목별 개수)가 들어오면 채워지고, 앱은 있을 때만 품목별로 보여준다.
+
+`kinds`도 선택 항목이다 — 그 손님이 가진 물건의 종류별 개수 (상품 모델의 이름, 종류를 못 알아본 것은 `"?"`). 실시간 탐지(`live_run.py`)가 경보마다 실어 보내고, 서버는 사건의 마지막 경보 것을 `kinds` 로 돌려준다. 결제는 종류별로 알 수 없어 `items`(가져감/결제)와 따로 둔다. 앱은 사건 상세에 '결제하지 않은 물품'(전부 미결제일 때) 또는 '가져간 물품'으로 보여준다.
 
 ### 실시간 메시지 (`WS /ws`)
 
@@ -165,7 +168,7 @@
 |---|---|
 | 켜기 | 환경변수 `HAWKEYE_PLAYBACK_URL` (예: `http://127.0.0.1:9996`). 없으면 녹화 API 는 `503 recordings_unavailable`, `/api/config` 의 `recordings: false` |
 | 클립 기준 시각 | 사건의 마지막 경보(CLEAR 제외)의 `event.timestamp` 가 **오프셋 있는 절대 시각**이면 그것(실시간 입력은 프레임 받은 시각) → `anchor: "event"`. 상대 시각(녹화 파일·시뮬레이터)이면 서버가 받은 시각 → `anchor: "received"`. 경보 전송이 늦어도 클립은 원래 장면을 가리킨다 |
-| 클립 구간 | 기준 시각 −20초 ~ +10초, 설정의 모든 카메라 (사건 카메라는 `is_case_camera: true`) |
+| 클립 구간 | 기준 시각 −30초 ~ +5초 (앱은 응답의 `start` · `end` · `anchor_time` 으로 문구를 만든다), 설정의 모든 카메라 (사건 카메라는 `is_case_camera: true`) |
 | 아직 녹화 중 | 구간 끝 + 2초 전이면 `202` + `Retry-After` (0단계 시험: 1초 지난 구간은 온전히 받음) |
 | 녹화 없음 | `404 no_recording`. 일부만 있으면 있는 만큼 (`partial: true`, `covered_sec`) |
 | 클립 상태 | 목록의 카메라별 `status`: `cached`(이미 만든 클립 — 원본 녹화를 지웠거나 MediaMTX 가 꺼져도 재생), `recorded`, `no_recording`, `unavailable`(MediaMTX 에 닿지 않음 — 목록 전체를 실패시키지 않음). MP4·목록 모두 캐시를 먼저 본다 |

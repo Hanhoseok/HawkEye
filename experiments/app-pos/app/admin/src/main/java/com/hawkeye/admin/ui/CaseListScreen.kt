@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Done
@@ -48,6 +49,7 @@ import com.hawkeye.admin.data.Stream
 import com.hawkeye.admin.domain.CaseFilter
 import com.hawkeye.admin.domain.StatusAction
 import com.hawkeye.admin.domain.StatusSummaries
+import com.hawkeye.admin.domain.TheftRecords
 import com.hawkeye.admin.domain.streamingLabel
 import com.hawkeye.admin.domain.streamingLong
 import com.hawkeye.admin.ui.components.AlertRow
@@ -57,6 +59,7 @@ import com.hawkeye.admin.ui.components.groupItem
 import com.hawkeye.admin.ui.components.Note
 import com.hawkeye.admin.ui.components.RowDivider
 import com.hawkeye.admin.ui.components.ScreenTitle
+import com.hawkeye.admin.ui.components.SectionLabel
 import com.hawkeye.admin.ui.components.Segmented
 import com.hawkeye.admin.ui.components.StatusCard
 import com.hawkeye.admin.ui.theme.Ellipsis
@@ -66,7 +69,8 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 
 /**
- * 경보 (첫 화면): 상태 카드(가장 급한 일 한 문장 + 처리 단추) → 카메라 송출 → 확인 필요/전체 → 경보 목록.
+ * 경보 (첫 화면): 상태 카드(가장 급한 일 한 문장 + 처리 단추) → 카메라 송출 → 확인 필요/전체 → 경보 목록 → 절도 기록.
+ * 절도 기록 = 사건을 '확인 및 기록'으로 처리한 것. 경보 목록에서는 빠지고 아래에 따로 모인다 (눌러서 영상을 내려받는다).
  * 디자인: .ai-review/admin-app-design/c2-screens.html 1번 묶음.
  */
 @Composable
@@ -93,7 +97,9 @@ fun CaseListScreen(onOpen: (Int) -> Unit, onLive: () -> Unit) {
     }
 
     val summary = StatusSummaries.of(all, offline = offline, sync = sync, now = now)
-    val shown = if (filterAll) all else all.filter { it.state == "active" }
+    val alerts = TheftRecords.alerts(all)
+    val shown = if (filterAll) alerts else alerts.filter { it.state == "active" }
+    val thefts = TheftRecords.records(all)
     val activeN = StatusSummaries.activeCount(all)
 
     LazyColumn(
@@ -159,6 +165,16 @@ fun CaseListScreen(onOpen: (Int) -> Unit, onLive: () -> Unit) {
                 Column(Modifier.groupItem(i, shown.size)) {
                     if (i > 0) RowDivider(start = 66.dp)
                     CaseRow(c, onClick = { onOpen(c.id) })
+                }
+            }
+        }
+        if (thefts.isNotEmpty()) {
+            item { SectionLabel("절도 기록", Modifier.padding(top = 22.dp, bottom = 8.dp), trailing = "${thefts.size}건") }
+            itemsIndexed(thefts, key = { _, c -> "theft-${c.id}" }) { i, c ->
+                Column(Modifier.groupItem(i, thefts.size)) {
+                    if (i > 0) RowDivider(start = 66.dp)
+                    AlertRow(level = c.level, title = "손님 ${c.personId}", subtitle = TheftRecords.line(c),
+                        time = localDayHm(c.updatedAt), onClick = { onOpen(c.id) }, mutedIcon = Icons.Rounded.Bookmark)
                 }
             }
         }

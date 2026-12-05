@@ -72,3 +72,24 @@ def test_unknown_level_is_rejected():
 def test_clear_does_not_override_manager_resolution():
     d = decide(Current("WARNING", "resolved"), "CLEAR")
     assert (d.level, d.state, d.notify) == ("WARNING", "resolved", False)
+
+
+def test_old_database_gets_the_kinds_column(tmp_path):
+    """kinds 칸이 없던 때 만든 DB 를 열면 칸만 덧붙인다 — 있던 사건은 그대로 읽힌다."""
+    import sqlite3
+
+    from hawkeye_server.store import SCHEMA, Store
+
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA.replace(" items TEXT, kinds TEXT,", " items TEXT,"))
+    con.execute("INSERT INTO cases (run_id, camera_id, person_id, level, state, created_at, updated_at)"
+                " VALUES ('r', 'cam1', 1, 'WARNING', 'active', 't', 't')")
+    con.commit()
+    con.close()
+    store = Store(db, tmp_path / "snap")
+    assert store.get_case(1)["kinds"] is None
+    ev = {"person_id": 1, "level": "HIGH_RISK", "kinds": [{"name": "cantata", "count": 2}]}
+    case, _ = store.add_event("r", "cam1", ev, None)
+    assert case["kinds"] == [{"name": "cantata", "count": 2}]
+    Store(db, tmp_path / "snap")          # 다시 열어도 칸을 또 붙이려다 실패하지 않는다

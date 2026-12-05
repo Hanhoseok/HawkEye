@@ -42,6 +42,9 @@ class FakePublisher:
 
     def close(self):
         self.closed = True
+        return list(self.unsent)
+
+    unsent: list = []
 
 
 def test_event_has_every_field_the_server_requires():
@@ -61,6 +64,18 @@ def test_send_attaches_snapshot_with_box():
     decoded = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     assert decoded.shape == (240, 320, 3)
     assert decoded[30, 80].sum() > 0, "손님 상자가 그려져 있어야 한다"
+
+
+def test_send_attaches_kinds_only_when_given():
+    """가진 물건의 종류별 개수는 보내는 경보에만 붙는다 — 판정 기록(RiskEvent.to_dict)은 그대로다."""
+    pub = FakePublisher()
+    sink = AlertSink("http://x", publisher=pub)
+    sink.send(event(), kinds={"cantata": 2, "?": 1, "gone": 0})
+    sink.send(event(), kinds={})
+    sink.send(event())
+    assert pub.published[0][0]["kinds"] == [{"name": "cantata", "count": 2}, {"name": "?", "count": 1}]
+    assert "kinds" not in pub.published[1][0] and "kinds" not in pub.published[2][0]
+    assert "kinds" not in event().to_dict()
 
 
 def test_snapshot_scales_box_for_reduced_image():
@@ -106,3 +121,22 @@ def test_payload_passes_server_validation():
     body = {"run_id": "r1", "camera_id": "cam1", "event": event().to_dict()}
     parsed = EventBody.model_validate(json.loads(json.dumps(body)))
     assert parsed.event.level == "HIGH_RISK" and parsed.event.take_frames == [[10, 30], [50, 70]]
+
+
+def test_close_reports_and_keeps_unsent_alerts(tmp_path):
+    """끝날 때 못 보낸 경보(시간 초과 · 포기 · 거절)는 건수를 알리고 내용을 파일로 남긴다."""
+    pub = FakePublisher()
+    pub.unsent = [{"person_id": 3, "level": "HIGH_RISK"}, {"person_id": 4, "level": "WARNING"}]
+    sink = AlertSink("http://127.0.0.1:8000", publisher=pub)
+    sink.unsent_path = tmp_path / "out" / "alerts_unsent.jsonl"
+    line = sink.close()
+    assert "못 보냄 2건" in line and sink.unsent == 2
+    rows = [json.loads(x) for x in sink.unsent_path.read_text(encoding="utf-8").splitlines()]
+    assert [r["person_id"] for r in rows] == [3, 4]
+
+
+def test_close_without_unsent_writes_nothing(tmp_path):
+    sink = AlertSink("http://127.0.0.1:8000", publisher=FakePublisher())
+    sink.unsent_path = tmp_path / "alerts_unsent.jsonl"
+    line = sink.close()
+    assert "못 보냄" not in line and sink.unsent == 0 and not sink.unsent_path.exists()

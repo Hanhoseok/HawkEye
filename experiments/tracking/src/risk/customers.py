@@ -612,6 +612,15 @@ class CustomerBook:
         for pid, c in self.customers.items():
             c.kinds = {name: n for name, n in have[pid].items() if n > 0}
 
+    def kinds_of(self, person_id: int) -> dict[str, int]:
+        """그 손님이 지금 가진 물건의 종류별 개수 (건넴 반영). 종류를 모르면 UNKNOWN_KIND. 장부에 없는 손님은 빈 것.
+        경보에 실어 보내는 데만 쓴다 — 판정에는 안 쓴다."""
+        c = self.customers.get(self.resolve(person_id))
+        if c is None:
+            return {}
+        have = c.kinds if self._had_handovers else c.picked_kinds()
+        return {name: int(n) for name, n in have.items() if n > 0}
+
     # ------------------------------------------------------------------ 기록
 
     def add_take(self, candidate: TakeCandidate, now_ms: float) -> Customer:
