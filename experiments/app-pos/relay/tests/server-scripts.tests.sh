@@ -117,6 +117,12 @@ contains "  안드로이드 호환 형식" "format=yuv420p"
 contains "  Main 프로파일" "-profile:v main"
 contains "  B-프레임 없음" "-bf 0"
 not_contains "  송출 비밀번호를 출력하지 않음" "PubSecret123"
+not_contains "  앞뒤 멈춤을 안 쓰면 필터 없음" "tpad"
+expect_exit "첫 장면 25초 · 마지막 장면 8초 멈춤" 0 "$relay/replay-server.sh" "$tmp/a.mp4" "$tmp/b.mp4" --lead-sec 25 --tail-sec 8 --dry-run
+contains "  첫 장면 25초 · 마지막 장면 8초" "tpad=start_mode=clone:start_duration=25:stop_mode=clone:stop_duration=8"
+case "$out" in *stop_duration=8*realtime*scale=*) ok "  복제한 장면도 실제 시간으로 (tpad 뒤 realtime)" ;; *) bad "  복제한 장면도 실제 시간으로 (tpad 뒤 realtime)" "$out" ;; esac
+expect_exit "멈춤 시간이 숫자가 아니면 거부" 2 "$relay/replay-server.sh" "$tmp/a.mp4" --lead-sec abc --dry-run
+expect_exit "음수 멈춤 거부" 2 "$relay/replay-server.sh" "$tmp/a.mp4" --tail-sec -3 --dry-run
 
 echo "== deploy/cleanup.sh"
 good

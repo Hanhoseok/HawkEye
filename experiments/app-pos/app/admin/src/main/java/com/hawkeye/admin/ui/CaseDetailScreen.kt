@@ -1,6 +1,7 @@
 package com.hawkeye.admin.ui
 
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.hawkeye.admin.AppGraph
 import com.hawkeye.admin.data.CaseClips
@@ -45,11 +48,14 @@ import com.hawkeye.admin.data.CaseDetail
 import com.hawkeye.admin.data.CaseSummary
 import com.hawkeye.admin.data.Resolution
 import com.hawkeye.admin.domain.CaseFilter
+import com.hawkeye.admin.domain.Products
 import com.hawkeye.admin.domain.RecordingNav
 import com.hawkeye.admin.domain.StatusAction
 import com.hawkeye.admin.domain.StatusSummaries
 import com.hawkeye.admin.domain.StatusSummary
+import com.hawkeye.admin.domain.TheftRecords
 import com.hawkeye.admin.domain.Tone
+import com.hawkeye.admin.media.ClipSaver
 import com.hawkeye.admin.ui.components.AppBar
 import com.hawkeye.admin.ui.components.ButtonKind
 import com.hawkeye.admin.ui.components.DoneChip
@@ -72,6 +78,7 @@ import kotlinx.coroutines.launch
 /**
  * 사건 상세: 무슨 일인지(작은 상태 카드) → 증거(관련 영상·숫자) → 품목별·판단 근거 → 메모·기록. 처리 단추는 아래에 고정.
  * 처리한 뒤에는 초록 카드 + '처리 다시 하기' (서버는 처리를 다시 받아 기록을 쌓는다).
+ * '확인 및 기록'으로 처리한 사건(절도 기록)은 아래 단추가 '정상 결제 처리' · '영상 다운로드'다 — 클립을 폰에 저장한다.
  */
 @Composable
 fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: String, startIso: String) -> Unit) {
@@ -87,6 +94,8 @@ fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: Str
     var saving by remember { mutableStateOf(false) }
     var reopen by remember { mutableStateOf(false) }
     var clips by remember { mutableStateOf<CaseClips?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(caseId, summary?.updatedAt) {
         runCatching { repo.detail(caseId) }
@@ -114,14 +123,49 @@ fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: Str
         }
     }
 
+    /** 이 사건의 클립(카메라별)을 폰에 저장한다. 일부만 받아져도 받은 것은 남긴다. */
+    fun download() {
+        val cl = clips
+        val targets = TheftRecords.downloadable(cl?.clips.orEmpty())
+        if (cl == null || targets.isEmpty()) {
+            Toast.makeText(context, "받을 영상이 없어요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        downloading = true
+        scope.launch {
+            var saved = 0
+            var reason: String? = null
+            try {
+                for (clip in targets) {
+                    try {
+                        ClipSaver.save(context, TheftRecords.fileName(caseId, clip.cameraId, cl.anchorTime)) { out ->
+                            repo.downloadClip(repo.api().absoluteUrl(clip.url), out)
+                        }
+                        saved++
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        reason = reason ?: e.message
+                    }
+                }
+                Toast.makeText(context, TheftRecords.resultMessage(saved, targets.size - saved, ClipSaver.where, reason), Toast.LENGTH_LONG).show()
+            } finally {
+                downloading = false
+            }
+        }
+    }
+
     val c = detail?.case ?: summary
     val handled = c != null && c.state != "active" && !reopen
+    val theft = c != null && TheftRecords.isTheft(c) && !reopen
     Scaffold(
         containerColor = Hawk.colors.bg,
         topBar = {
             Box(Modifier.statusBarsPadding()) { AppBar("손님 ${c?.personId ?: ""}", onBack) {
                 if (c != null) {
-                    if (c.state == "resolved" || c.state == "auto_cleared") DoneChip(stateLabel(c.state, c.resolution).let { if (it == "자동 해제") it else "처리됨" })
+                    if (theft) Text("절도 기록", style = HawkType.label, color = Hawk.colors.warnInk,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Hawk.colors.warnTint).padding(horizontal = 10.dp, vertical = 5.dp))
+                    else if (c.state == "resolved" || c.state == "auto_cleared") DoneChip(stateLabel(c.state, c.resolution).let { if (it == "자동 해제") it else "처리됨" })
                     else LevelChip(c.level)
                 }
             } }
@@ -130,11 +174,16 @@ fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: Str
             if (c != null) {
                 Row(Modifier.fillMaxWidth().background(Hawk.colors.bg).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (handled && c.state == "resolved") {
+                    if (theft) {
+                        HawkButton("정상 결제 처리", onClick = { resolve(Resolution.PAID_CONFIRMED) }, kind = ButtonKind.SOFT, icon = Icons.Rounded.Check,
+                            enabled = !saving, modifier = Modifier.weight(1f))
+                        HawkButton(if (downloading) "받는 중…" else "영상 다운로드", onClick = { download() }, icon = Icons.Rounded.Download,
+                            enabled = !downloading, modifier = Modifier.weight(1f))
+                    } else if (handled && c.state == "resolved") {
                         HawkButton("처리 다시 하기", onClick = { reopen = true }, kind = ButtonKind.SOFT, icon = Icons.AutoMirrored.Rounded.Undo, modifier = Modifier.weight(1f))
                     } else if (!handled) {
                         HawkButton("잘못된 알림", onClick = { resolve(Resolution.FALSE_ALARM) }, kind = ButtonKind.SOFT, enabled = !saving, modifier = Modifier.weight(1f))
-                        HawkButton("결제 확인 완료", onClick = { resolve(Resolution.PAID_CONFIRMED) }, icon = Icons.Rounded.Check, enabled = !saving, modifier = Modifier.weight(1.5f))
+                        HawkButton("확인 및 기록", onClick = { resolve(Resolution.THEFT_RECORDED) }, icon = Icons.Rounded.Check, enabled = !saving, modifier = Modifier.weight(1.5f))
                     }
                 }
             }
@@ -162,6 +211,21 @@ fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: Str
             cl?.let { clipsInfo ->
                 RecordingNav.shift(clipsInfo.anchorTime, -60)?.let { from ->
                     LinkRow(Icons.Rounded.History, "경보 1분 전부터 지난 영상") { onRecordings(c.cameraId, from) }
+                }
+            }
+
+            // 가진 물건의 종류 (탐지가 경보에 실어 보낸 것). 결제는 종류별로 알 수 없어 전부 미결제일 때만 '결제하지 않은 물품'이라고 한다.
+            Products.shown(c.kinds).takeIf { it.isNotEmpty() }?.let { kinds ->
+                SectionLabel(Products.title(c), trailing = "모두 ${Products.total(c.kinds)}개")
+                Group {
+                    kinds.forEachIndexed { i, k ->
+                        if (i > 0) RowDivider()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                            Text(Products.label(k.name), style = HawkType.body, color = Hawk.colors.sub, modifier = Modifier.weight(1f))
+                            Text("${k.count}개", style = HawkType.listTitle,
+                                color = if (Products.allUnpaid(c) && c.state == "active") Hawk.colors.danger else Hawk.colors.text)
+                        }
+                    }
                 }
             }
 
@@ -204,7 +268,7 @@ fun CaseDetailScreen(caseId: Int, onBack: () -> Unit, onRecordings: (camera: Str
                     Group(Modifier.padding(0.dp)) {
                         Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
                             d.resolutions.forEachIndexed { i, r ->
-                                TimelineItem(if (r.resolution == "false_alarm") Hawk.colors.faint else Hawk.colors.ok,
+                                TimelineItem(when (r.resolution) { "false_alarm" -> Hawk.colors.faint; TheftRecords.RESOLUTION -> Hawk.colors.warn; else -> Hawk.colors.ok },
                                     resolutionLabel(r.resolution), r.note?.let { "\"$it\"" }, localTime(r.at), last = i == d.resolutions.lastIndex)
                             }
                         }
@@ -237,6 +301,11 @@ private fun detailSummary(c: CaseSummary, d: CaseDetail?, reopen: Boolean): Stat
         else -> "결제 확인이 필요해요"
     }
     return when {
+        TheftRecords.isTheft(c) && !reopen -> StatusSummary(
+            tone = Tone.WARN, label = "절도 기록", meta = c.updatedAt.let(::localDayHm).let { "$it 기록" },
+            title = "절도로 기록해 뒀어요", detail = c.resolutionNote?.let { "\"$it\"" } ?: title,
+            action = StatusAction.LIVE, actionLabel = "",
+        )
         c.state == "resolved" && !reopen -> StatusSummary(
             tone = Tone.OK, label = resolutionLabel(c.resolution), meta = c.updatedAt.let(::localHm).let { "$it 처리" },
             title = "처리를 마쳤어요", detail = c.resolutionNote?.let { "\"$it\"" } ?: title,

@@ -74,6 +74,10 @@ class AlertPublisher:
         self.dropped = 0
 
         self._queue: collections.deque = collections.deque()
+        self._sending: dict[str, Any] | None = None
+        """지금 보내는 중인 경보 (대기열에서는 이미 뺀 것)."""
+        self._lost: list[dict[str, Any]] = []
+        """끝내 못 보낸 경보: 재시도를 다 쓰고 포기했거나 서버가 거절한 것. close() 가 돌려준다."""
         self._cv = threading.Condition()
         self._closing = False
         self._thread = threading.Thread(target=self._run, name="hawkeye-alerts", daemon=True)
@@ -102,12 +106,22 @@ class AlertPublisher:
             self._queue.append((dict(event), jpeg))
             self._cv.notify()
 
-    def close(self, timeout: float | None = 30.0) -> None:
-        """남은 경보를 모두 보낸 뒤 끝낸다."""
+    def close(self, timeout: float | None = 45.0) -> list[dict[str, Any]]:
+        """남은 경보를 모두 보낸 뒤 끝내고, **못 보낸 경보**를 돌려준다 (다 보냈으면 빈 목록).
+
+        못 보낸 것 = 제한 시간 안에 못 나간 것(대기열에 남은 것 + 보내던 중인 것) + 재시도를 다 쓰고 포기한 것 + 서버가 거절한 것.
+        한 건이 가장 오래 걸리는 경우(기본값: 5초 × 5회 + 1+2+4+8초 = 40초)보다 길게 기다린다.
+        돌려준 뒤에도 전송 스레드가 살아 있으면 보내던 한 건은 뒤늦게 나갈 수 있다 — 그래도 '못 보냄'으로 센다(확인되지 않았으므로)."""
         with self._cv:
             self._closing = True
             self._cv.notify()
         self._thread.join(timeout)
+        with self._cv:
+            unsent = list(self._lost)
+            if self._thread.is_alive() and self._sending is not None:
+                unsent.append(self._sending)
+            unsent += [event for event, _ in self._queue]
+        return unsent
 
     # --- 전송 스레드 ---
     def _run(self) -> None:
@@ -118,11 +132,16 @@ class AlertPublisher:
                 if not self._queue:
                     return
                 event, jpeg = self._queue.popleft()
+                self._sending = event
             try:
                 self._send(event, jpeg)
             except Exception:
                 self.failed += 1
+                self._lost.append(event)
                 log.exception("경보 전송 중 예상치 못한 오류")
+            finally:
+                with self._cv:
+                    self._sending = None
 
     def _send(self, event: dict[str, Any], jpeg: bytes | None) -> None:
         data: dict[str, Any] = {"run_id": self.run_id, "camera_id": self.camera_id, "event": event}
@@ -146,10 +165,12 @@ class AlertPublisher:
                     return
                 if 400 <= status < 500:
                     self.failed += 1
+                    self._lost.append(event)
                     log.warning("경보 서버가 거절함(%s): 손님 %s", reason, event.get("person_id"))
                     return
             if attempt < self.max_attempts:
                 time.sleep(self.retry_wait * 2 ** (attempt - 1))
 
         self.failed += 1
+        self._lost.append(event)
         log.warning("경보 전송 포기(%d회 실패, 마지막 %s): 손님 %s", self.max_attempts, reason, event.get("person_id"))

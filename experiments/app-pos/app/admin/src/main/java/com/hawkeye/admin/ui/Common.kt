@@ -23,7 +23,8 @@ fun stateLabel(state: String, resolution: String?): String = when (state) {
 }
 
 fun resolutionLabel(resolution: String?): String = when (resolution) {
-    "paid_confirmed" -> "결제 확인 완료"
+    "theft_recorded" -> "절도 기록"
+    "paid_confirmed" -> "정상 결제 처리"
     "false_alarm" -> "잘못된 알림"
     else -> "처리됨"
 }
@@ -42,6 +43,7 @@ fun cameraLabel(cameraId: String): String = CameraNames.label(cameraId)
 private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val hm = DateTimeFormatter.ofPattern("HH:mm")
 private val dayClock = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+private val dayHm = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
 /** 서버 시각(ISO8601)을 폰 시간대의 월-일 시:분:초로. */
 fun localDateTime(iso: String?): String = iso?.let {
@@ -51,6 +53,10 @@ fun localDateTime(iso: String?): String = iso?.let {
 /** 서버 시각(ISO8601, UTC)을 폰 시간대의 시:분:초로. */
 fun localTime(iso: String): String =
     runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).format(clock) }.getOrDefault(iso)
+
+/** 서버 시각을 폰 시간대의 월-일 시:분으로 (여러 날 쌓이는 절도 기록 목록). */
+fun localDayHm(iso: String): String =
+    runCatching { OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).format(dayHm) }.getOrDefault("")
 
 /** 서버 시각을 폰 시간대의 시:분으로 (목록). */
 fun localHm(iso: String): String =

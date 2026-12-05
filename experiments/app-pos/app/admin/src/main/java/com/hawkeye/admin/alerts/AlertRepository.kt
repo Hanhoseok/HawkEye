@@ -17,6 +17,7 @@ import com.hawkeye.admin.domain.CaseStore
 import com.hawkeye.admin.domain.Links
 import com.hawkeye.admin.domain.Reconcile
 import com.hawkeye.admin.domain.SyncState
+import com.hawkeye.admin.domain.TheftRecords
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +32,7 @@ sealed interface Connection {
 }
 
 /** 화면과 백그라운드 연결(AlertService)이 함께 쓰는 사건 목록·서버 호출 창구. */
-class AlertRepository(private val apiFactory: () -> ApiClient) {
+class AlertRepository(private val pageSize: Int = PAGE_LIMIT, private val apiFactory: () -> ApiClient) {
     private val store = CaseStore()
     private val version = MutableStateFlow(0L)
     private val _connection = MutableStateFlow<Connection>(Connection.Connecting)
@@ -92,6 +93,17 @@ class AlertRepository(private val apiFactory: () -> ApiClient) {
                     if (store.remove(id)) version.value++
                 }
             }
+            // 절도 기록은 끝까지 받는다 — 최근 것만 받으면 옛 기록이 목록에서 사라진다. 다른 폰에서 정상 결제로 바꾼 것도 여기서 바로잡는다.
+            val (thefts, complete) = theftRecords(api)
+            thefts.forEach(::take)
+            TheftRecords.stale(store.list(CaseFilter.ALL), thefts, complete).forEach { id ->
+                try {
+                    apply(api.getCase(id).case)
+                } catch (e: ApiException) {
+                    if (e.code != 404) throw e
+                    if (store.remove(id)) version.value++
+                }
+            }
             _sync.value = SyncState.Done(truncated = truncated)
             return fresh
         } catch (e: Exception) {
@@ -139,6 +151,22 @@ class AlertRepository(private val apiFactory: () -> ApiClient) {
         return out.sortedBy { it.at } to complete
     }
 
+    /** 서버의 절도 기록 전부 (최신순으로 쪽을 이어 받는다)와, 끝까지 받았는가. */
+    private suspend fun theftRecords(api: ApiClient): Pair<List<CaseSummary>, Boolean> {
+        val out = mutableListOf<CaseSummary>()
+        var before: String? = null
+        repeat(MAX_PAGES) {
+            val page = api.listCases(resolution = TheftRecords.RESOLUTION, limit = pageSize, updatedBefore = before)
+            out += page
+            if (page.size < pageSize) return out to true
+            before = page.last().updatedAt
+        }
+        return out to false
+    }
+
+    /** 사건 클립 하나를 [sink] 에 내려받는다. 받은 바이트 수. */
+    suspend fun downloadClip(absoluteUrl: String, sink: java.io.OutputStream): Long = api().download(absoluteUrl, sink)
+
     suspend fun detail(caseId: Int): CaseDetail = api().getCase(caseId).also { apply(it.case) }
 
     suspend fun resolve(caseId: Int, resolution: Resolution, note: String?) {
@@ -161,5 +189,8 @@ class AlertRepository(private val apiFactory: () -> ApiClient) {
     companion object {
         /** 서버 /api/cases 의 limit 최대값 */
         const val ACTIVE_LIMIT = 1000
+        /** 절도 기록을 이어 받는 한 쪽의 크기 · 최대 쪽 수 (넘으면 '끝까지 못 받음'으로 본다) */
+        const val PAGE_LIMIT = 1000
+        const val MAX_PAGES = 50
     }
 }

@@ -499,3 +499,14 @@ def test_item_moved_after_the_holder_already_stood_at_the_counter_is_paid_in_dwe
     eng.book.add_shelf_visit(visit(1, start=2), 3500.0)
     eng.book.hand_over(1, 2, "cantata", 3550.0, 35, 3600.0, direct=True)       # 계산대를 떠난 뒤에 든 것은 결제한 것이 아니다
     assert eng.book.customers[2].unpaid == 1
+
+
+def test_kinds_of_a_customer_for_the_alert():
+    """경보에 실어 보내는 '가진 물건의 종류별 개수' — 건넴이 없으면 집은 것 그대로, 있으면 건넴을 반영한 것."""
+    b = book()
+    b.add_shelf_visit(visit(1, kinds=("cantata", "donggwaru")), 1000.0)
+    assert b.kinds_of(1) == {"cantata": 1, "donggwaru": 1}
+    assert b.kinds_of(2) == {} and b.kinds_of(99) == {}
+    b._get(2, 1500.0)
+    b.hand_over(1, 2, "cantata", ms=2000.0, frame=60, now_ms=2000.0)
+    assert b.kinds_of(1) == {"donggwaru": 1} and b.kinds_of(2) == {"cantata": 1}

@@ -5,6 +5,7 @@ import com.hawkeye.admin.data.ServerSettings
 import com.hawkeye.admin.domain.CaseFilter
 import com.hawkeye.admin.domain.StatusSummaries
 import com.hawkeye.admin.domain.SyncState
+import com.hawkeye.admin.domain.TheftRecords
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -42,14 +43,50 @@ class AlertRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val url = request.requestUrl!!
-                val key = if (url.encodedPath == "/api/cases" && url.queryParameter("state") == "active") "active" else url.encodedPath
-                val list = routes[key] ?: return status(404)
+                val key = when {
+                    url.encodedPath != "/api/cases" -> url.encodedPath
+                    url.queryParameter("state") == "active" -> "active"
+                    url.queryParameter("resolution") != null -> "theft" + (url.queryParameter("updated_before")?.let { "<$it" } ?: "")
+                    else -> url.encodedPath
+                }
+                val list = routes[key] ?: return if (key.startsWith("theft")) json("[]") else status(404)
                 return if (list.size > 1) list.removeAt(0) else list[0]
             }
         }
         server.start()
         val api = ApiClient(ServerSettings(baseUrl = server.url("/").toString().trimEnd('/'), apiKey = null))
-        repo = AlertRepository { api }
+        repo = AlertRepository(pageSize = 2) { api }
+    }
+
+    private fun theft(id: Int, updated: String) =
+        case(id, "resolved", updated).removeSuffix("}") + ""","resolution":"theft_recorded"}"""
+
+    @Test fun theftRecordsAreFetchedToTheEnd() = runTest {
+        // 최근 목록에는 없는 옛 절도 기록 셋 — 한 쪽이 2건이라 두 쪽에 걸친다
+        route("/api/cases", json("[${case(9, "active", "2026-11-24T09:00:00Z")}]"))
+        route("active", json("[${case(9, "active", "2026-11-24T09:00:00Z")}]"))
+        route("theft", json("[${theft(3, "2026-11-20T03:00:00Z")},${theft(2, "2026-11-20T02:00:00Z")}]"))
+        route("theft<2026-11-20T02:00:00Z", json("[${theft(1, "2026-11-20T01:00:00Z")}]"))
+        repo.refresh()
+        assertEquals(listOf(3, 2, 1), TheftRecords.records(repo.cases(CaseFilter.ALL).first()).map { it.id })
+        assertEquals(listOf(9), TheftRecords.alerts(repo.cases(CaseFilter.ALL).first()).map { it.id })
+    }
+
+    @Test fun theftRecordChangedOnAnotherPhoneLeavesTheList() = runTest {
+        route("/api/cases", json("[${theft(1, "2026-11-24T05:00:00Z")}]"))
+        route("active", json("[]"))
+        route("theft", json("[${theft(1, "2026-11-24T05:00:00Z")}]"))
+        repo.refresh()
+        assertEquals(listOf(1), TheftRecords.records(repo.cases(CaseFilter.ALL).first()).map { it.id })
+
+        // 끊긴 동안 다른 폰이 정상 결제로 바꿨고, 그 갱신은 증분 응답(최근 100건)에서 밀려 오지 않았다
+        route("/api/cases", json("[${case(2, "auto_cleared", "2026-11-24T08:00:00Z", level = "WARNING")}]"))
+        route("theft", json("[]"))
+        val paid = case(1, "resolved", "2026-11-24T06:00:00Z").removeSuffix("}") + ""","resolution":"paid_confirmed"}"""
+        route("/api/cases/1", json(detail(paid, "2026-11-24T05:00:00Z", "2026-11-24T05:00:01Z")))
+        repo.refresh()
+        assertEquals(emptyList<Int>(), TheftRecords.records(repo.cases(CaseFilter.ALL).first()).map { it.id })
+        assertEquals("paid_confirmed", repo.case(1)!!.resolution)
     }
 
     @After fun tearDown() = server.shutdown()

@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -18,14 +17,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /**
  * 경보 서버의 MP4(사건 클립·지난 영상·보관함)를 재생한다. 요청마다 API 키 헤더를 붙인다.
  * 앞뒤로 넘기면 플레이어가 Range 요청을 보내고, 서버는 파일에서 206 으로 준다.
  * startMs = 주소가 바뀔 때 시작할 위치 (보관함에서 카메라를 바꿀 때 같은 순간부터).
+ * seek = 같은 영상 안에서 옮길 곳 (지난 영상의 타임라인을 눌렀을 때). onEnded = 끝까지 봤을 때 (다음 조각으로).
+ * 조작부(재생바 · 두 번 눌러 5초 · 전체 화면)는 PlayerSurface.
  */
+data class SeekRequest(val ms: Long, val nonce: Int)
+
 @OptIn(UnstableApi::class)
 @Composable
 fun HttpVideoPlayer(
@@ -35,6 +37,8 @@ fun HttpVideoPlayer(
     startMs: Long = 0L,
     onPosition: ((Long) -> Unit)? = null,
     onError: ((PlaybackException) -> Unit)? = null,
+    seek: SeekRequest? = null,
+    onEnded: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val player = remember(headers) {
@@ -42,10 +46,15 @@ fun HttpVideoPlayer(
         ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(http)).build()
     }
     val errorCallback = rememberUpdatedState(onError)
+    val endedCallback = rememberUpdatedState(onEnded)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 errorCallback.value?.invoke(error)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) endedCallback.value?.invoke()
             }
         }
         player.addListener(listener)
@@ -60,6 +69,12 @@ fun HttpVideoPlayer(
         player.prepare()
         player.playWhenReady = true
     }
+    LaunchedEffect(player, seek) {
+        if (seek != null) {
+            player.seekTo(seek.ms.coerceAtLeast(0L))
+            player.playWhenReady = true
+        }
+    }
     if (onPosition != null) {
         val positionCallback = rememberUpdatedState(onPosition)
         LaunchedEffect(player) {
@@ -69,9 +84,5 @@ fun HttpVideoPlayer(
             }
         }
     }
-    AndroidView(
-        factory = { PlayerView(it).apply { this.player = player; useController = true } },
-        update = { it.player = player },
-        modifier = modifier,
-    )
+    PlayerSurface(player, modifier, seekable = true)
 }

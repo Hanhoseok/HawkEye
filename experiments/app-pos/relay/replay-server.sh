@@ -2,11 +2,14 @@
 # 대체 경로 (시연 B): 촬영 폰으로 미리 녹화한 영상 2개를 cam1·cam2 에 '실시간처럼' 동시에 흘려보낸다.
 # 파이프라인·경보 서버·관리자 앱은 폰이 실시간으로 송출할 때와 똑같이 동작한다.
 #
-#   relay/replay-server.sh <cam1 영상> [<cam2 영상>] [--offset-ms N] [--dry-run]
+#   relay/replay-server.sh <cam1 영상> [<cam2 영상>] [--offset-ms N] [--lead-sec N] [--tail-sec N] [--dry-run]
 #
 #   --offset-ms N   두 영상의 시차 맞추기. 양수면 cam2 앞부분 N ms 를 건너뛰고, 음수면 cam1 앞부분 |N| ms 를 건너뛴다.
 #                   (박수 소리 등으로 잰 'cam2 가 cam1 보다 늦게 시작한 만큼' 이 아니라
 #                    'cam2 에서 같은 장면이 N ms 더 뒤에 나온다' 면 +N)
+#   --lead-sec N    본 영상 앞에 첫 장면을 N초 멈춰 보낸다 (탐지가 모델을 올리고 붙을 시간 — deploy/demo_replay.py 가 쓴다)
+#   --tail-sec N    본 영상 뒤에 마지막 장면을 N초 더 보낸다 (끝 무렵 판정이 마무리될 시간)
+#                   둘 다 실제 시간으로 N초다: tpad 는 장면을 복제해 시각표만 늘리므로 뒤에 realtime 필터로 속도를 맞춘다.
 #   --dry-run       ffmpeg 명령만 보여 준다 (비밀번호는 가림)
 #
 # 폰 녹화는 HEVC(삼성 '고효율 동영상')이거나 High 프로파일일 수 있어 그대로 복사하지 않고,
@@ -17,10 +20,12 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 die() { echo "[replay] $*" >&2; exit 2; }
 
-files=(); offset_ms=0; dry=0
+files=(); offset_ms=0; dry=0; lead=0; tail=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --offset-ms) [ $# -ge 2 ] || die "--offset-ms 뒤에 숫자가 필요합니다"; offset_ms="$2"; shift 2 ;;
+    --lead-sec) [ $# -ge 2 ] || die "--lead-sec 뒤에 숫자가 필요합니다"; lead="$2"; shift 2 ;;
+    --tail-sec) [ $# -ge 2 ] || die "--tail-sec 뒤에 숫자가 필요합니다"; tail="$2"; shift 2 ;;
     --dry-run) dry=1; shift ;;
     -*) die "모르는 옵션: $1" ;;
     *) files+=("$1"); shift ;;
@@ -28,6 +33,9 @@ while [ $# -gt 0 ]; do
 done
 [ ${#files[@]} -ge 1 ] && [ ${#files[@]} -le 2 ] || die "영상 파일을 1~2개 주세요 (cam1 [cam2])"
 [[ "$offset_ms" =~ ^-?[0-9]+$ ]] || die "--offset-ms 는 정수(ms)여야 합니다: $offset_ms"
+num='^[0-9]+([.][0-9]+)?$'
+[[ "$lead" =~ $num ]] || die "--lead-sec 는 0 이상의 숫자(초)여야 합니다: $lead"
+[[ "$tail" =~ $num ]] || die "--tail-sec 는 0 이상의 숫자(초)여야 합니다: $tail"
 for f in "${files[@]}"; do [ -f "$f" ] || die "파일이 없습니다: $f"; done
 
 env_file="${HAWKEYE_ENV:-$here/../deploy/.env}"
@@ -53,7 +61,12 @@ case "$encoder" in
   libx264)    enc=(-c:v libx264 -preset veryfast -tune zerolatency -profile:v main) ;;
   *) die "HAWKEYE_REPLAY_ENCODER 는 h264_nvenc 또는 libx264: $encoder" ;;
 esac
-enc+=(-vf "scale=-2:'min(1080,ih)',format=yuv420p" -r 30 -g 30 -bf 0 -b:v 5M -maxrate 5M -bufsize 5M -an)
+# 앞뒤로 멈춘 장면을 붙일 때만 필터를 더한다 (안 쓰면 기존 명령 그대로).
+hold=""
+if awk -v a="$lead" -v b="$tail" 'BEGIN { exit !(a > 0 || b > 0) }'; then
+  hold="tpad=start_mode=clone:start_duration=$lead:stop_mode=clone:stop_duration=$tail,realtime,"
+fi
+enc+=(-vf "${hold}scale=-2:'min(1080,ih)',format=yuv420p" -r 30 -g 30 -bf 0 -b:v 5M -maxrate 5M -bufsize 5M -an)
 
 # 시차: 건너뛸 쪽 입력 앞에 -ss 를 둔다
 skip1=0; skip2=0
@@ -69,6 +82,7 @@ cmd+=(-map 0:v:0 "${enc[@]}" -f rtsp -rtsp_transport tcp "$(url cam1)")
 [ ${#files[@]} -eq 2 ] && cmd+=(-map 1:v:0 "${enc[@]}" -f rtsp -rtsp_transport tcp "$(url cam2)")
 
 echo "[replay] 인코더: $encoder, 시차: ${offset_ms}ms (cam1 건너뜀 ${skip1}ms, cam2 건너뜀 ${skip2}ms)"
+[ -n "$hold" ] && echo "[replay] 첫 장면 ${lead}초 멈춤 → 본 영상 → 마지막 장면 ${tail}초"
 echo "[replay] cam1 ← ${files[0]}"
 [ ${#files[@]} -eq 2 ] && echo "[replay] cam2 ← ${files[1]}"
 if [ "$dry" = 1 ]; then

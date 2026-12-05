@@ -148,6 +148,47 @@ def test_close_sends_everything_still_queued():
     assert [c[1]["event"]["person_id"] for c in t.calls] == [0, 1, 2, 3, 4]
 
 
+def event(person_id: int) -> dict:
+    return build_event(person_id=person_id, level="WARNING", taken=1, paid=0)
+
+
+def test_close_returns_nothing_when_everything_was_sent():
+    t = Transport()
+    p = publisher(t)
+    p.publish(event(1))
+    assert p.close() == []
+
+
+def test_close_returns_alerts_it_could_not_send_in_time():
+    """서버가 느려 제한 시간 안에 못 나간 경보는 버리지 않고 돌려준다 (보내던 것 + 기다리던 것)."""
+    t = Transport(delay=0.5)
+    p = publisher(t)
+    for i in (1, 2, 3):
+        p.publish(event(i))
+    time.sleep(0.1)                      # 첫 건을 보내기 시작한 뒤
+    unsent = p.close(timeout=0.05)
+    assert [e["person_id"] for e in unsent] == [1, 2, 3]
+
+
+def test_close_returns_alerts_given_up_after_retries():
+    """503 이 계속돼 재시도를 다 쓴 경보도 내용이 남는다."""
+    t = Transport(statuses=(503,))
+    p = publisher(t, max_attempts=2)
+    p.publish(event(7))
+    unsent = p.close()
+    assert [e["person_id"] for e in unsent] == [7] and p.failed == 1 and p.sent == 0
+
+
+def test_close_returns_alerts_the_server_rejected():
+    """422 로 바로 거절당한 경보도 내용이 남는다 (다른 경보는 정상 전송)."""
+    t = Transport(statuses=(422, 201))
+    p = publisher(t)
+    p.publish(event(8))
+    p.publish(event(9))
+    unsent = p.close()
+    assert [e["person_id"] for e in unsent] == [8] and p.sent == 1
+
+
 def test_run_id_is_generated_when_not_given():
     a = AlertPublisher("http://x", transport=Transport())
     b = AlertPublisher("http://x", transport=Transport())
