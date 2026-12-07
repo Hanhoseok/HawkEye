@@ -94,7 +94,7 @@ def test_payment_made_after_the_hand_over_moment_does_not_make_the_item_paid():
     a, c = b.customers[1], b.customers[2]
     assert not h.paid and (a.taken, a.paid) == (0, 1) and c.unpaid == 1
     assert b.given_unpaid(a) == 1
-    assert b.cover_from_surplus(c, givers_only=True) == 1 and c.unpaid == 0    # 건넨 손님이 낸 결제가 건넨 물건을 메운다
+    assert b.cover_from_surplus(c, party_only=True) == 1 and c.unpaid == 0    # 건넨 손님이 낸 결제가 건넨 물건을 메운다
 
 
 def test_with_an_unpaid_item_left_the_handed_item_counts_as_unpaid():
@@ -230,6 +230,94 @@ def test_giver_who_pays_covers_the_item_they_handed_over():
     assert last_by_person(events) == {1: C, 2: C}
     taker = next(e for e in events if e.person_id == 2 and e.level == C)
     assert "모두 결제함 (물건 1 / 결제 0 + 다른 손님의 남는 결제 1)" in taker.reason
+
+
+# 건넨 손님 + 받은 손님은 하나로 견준다 (사용자 2026-12-07, 후속 99): 묶음의 물건 합 ↔ 묶음의 결제 합
+
+def test_party_is_everyone_linked_by_a_hand_over_and_nobody_else():
+    b = book()
+    b.add_shelf_visit(visit(1, kinds=("cantata", "cantata")), 2000.0)
+    for pid in (2, 3, 4):
+        b._get(pid, 2000.0)
+    b.add_shelf_visit(visit(4, start=40), 2500.0)
+    assert b.party(b.customers[1]) == []                                       # 건넴이 없으면 묶음도 없다
+    b.hand_over(1, 2, "cantata", 3000.0, 30, 3500.0)
+    b.hand_over(2, 3, "cantata", 4000.0, 40, 4500.0)                           # 건너 건너 이어진 손님까지 한 묶음
+    assert [c.person_id for c in b.party(b.customers[1])] == [2, 3]
+    assert [c.person_id for c in b.party(b.customers[3])] == [1, 2]
+    assert b.party(b.customers[4]) == []
+    b.hand_over(4, 1, "cantata", 5000.0, 50, 5500.0, direct=True)              # 건넴이 아닌 것 (직접 집음 · 든 것을 보고 옮김) 은 안 묶는다
+    assert b.party(b.customers[4]) == [] and [c.person_id for c in b.party(b.customers[1])] == [2, 3]
+
+
+def test_receivers_spare_payment_covers_the_item_the_giver_kept():
+    # 1번이 2개를 집어 1개를 2번에게 건넸고, 2번이 2개 값을 냈다. 묶음: 물건 2 / 결제 2 — 둘 다 통과.
+    # 전에는 건넨 손님의 남는 결제만 받은 손님을 메워서, 받은 손님이 대신 낸 것은 건넨 손님을 못 메웠다 (1번 경보)
+    eng = engine(payments=[PaymentEvent(3.0, 2)])
+    step(eng, 0.0, 1.0, {1: AISLE, 2: AISLE})
+    eng.book.add_shelf_visit(visit(1, start=2, kinds=("cantata", "cantata")), 1000.0)
+    eng.book.hand_over(1, 2, "cantata", 1500.0, 15, 1800.0)
+    step(eng, 1.0, 1.0, {1: AISLE, 2: AISLE})
+    step(eng, 2.0, 2.0, {1: AISLE, 2: CHECKOUT})
+    events = step(eng, 4.0, 1.0, {1: EXIT, 2: EXIT}) + step(eng, 5.0, 4.0, {})
+    assert last_by_person(events) == {1: C, 2: C}
+    keeper = next(e for e in events if e.person_id == 1 and e.level == C)
+    assert "모두 결제함 (물건 1 / 결제 0 + 다른 손님의 남는 결제 1)" in keeper.reason
+    assert "건넴으로 묶어 견줌 (손님 1 · 손님 2: 물건 2 / 결제 2)" in keeper.reason
+
+
+def test_party_short_of_payment_is_still_the_alarm_for_whoever_holds_the_unpaid_item():
+    # 묶음: 물건 2 / 결제 1 — 하나가 모자라다. 결제한 2번은 자기 것을 냈고, 1번이 든 것이 결제 안 됐다
+    eng = engine(payments=[PaymentEvent(3.0, 1)])
+    step(eng, 0.0, 1.0, {1: AISLE, 2: AISLE})
+    eng.book.add_shelf_visit(visit(1, start=2, kinds=("cantata", "cantata")), 1000.0)
+    eng.book.hand_over(1, 2, "cantata", 1500.0, 15, 1800.0)
+    step(eng, 1.0, 1.0, {1: AISLE, 2: AISLE})
+    step(eng, 2.0, 2.0, {1: AISLE, 2: CHECKOUT})
+    events = step(eng, 4.0, 1.0, {1: EXIT, 2: EXIT}) + step(eng, 5.0, 4.0, {})
+    assert last_by_person(events) == {1: H, 2: C}
+    assert all("건넴으로 묶어 견줌 (손님 1 · 손님 2: 물건 2 / 결제 1)" in e.reason for e in events if e.level != W)
+
+
+def test_spare_payment_is_not_used_twice_inside_a_party():
+    # 1번이 3개를 집어 2번 · 3번에게 1개씩 건넸고 1번이 2개 값만 냈다. 묶음: 물건 3 / 결제 2 — 한 명은 모자라다
+    b = book()
+    b.add_shelf_visit(visit(1, kinds=("cantata", "cantata", "cantata")), 2000.0)
+    for pid in (2, 3):
+        b._get(pid, 2000.0)
+    b.hand_over(1, 2, "cantata", 3000.0, 30, 3500.0)
+    b.hand_over(1, 3, "cantata", 3100.0, 31, 3500.0)
+    b.pay(PaymentEvent(4.0, 2, person_id=1), 4000.0)
+    one, two, three = (b.customers[p] for p in (1, 2, 3))
+    assert (one.taken, one.paid) == (1, 2)
+    assert b.cover_from_surplus(two, party_only=True) == 1 and two.unpaid == 0
+    assert b.cover_from_surplus(three, party_only=True) == 0 and three.unpaid == 1
+
+
+def test_another_partys_spare_payment_does_not_cover():
+    b = book()
+    b.add_shelf_visit(visit(1), 2000.0)
+    b.add_shelf_visit(visit(3, start=40), 2000.0)
+    for pid in (2, 4):
+        b._get(pid, 2000.0)
+    b.hand_over(1, 2, "cantata", 3000.0, 30, 3500.0)
+    b.hand_over(3, 4, "cantata", 3100.0, 31, 3500.0)
+    b.pay(PaymentEvent(4.0, 1, person_id=3), 4000.0)                           # 다른 묶음 (3 · 4번) 의 결제
+    assert b.cover_from_surplus(b.customers[2], party_only=True) == 0 and b.customers[2].unpaid == 1
+    assert b.cover_from_surplus(b.customers[4], party_only=True) == 1
+
+
+def test_item_moved_to_its_holder_without_a_hand_over_is_not_pooled():
+    # 건넴이 아닌 것 (든 것을 보고 옮김) 은 묶지 않는다 — 적혀 있던 손님의 결제가 든 손님을 메우지 않는다
+    eng = engine(payments=[PaymentEvent(3.0, 1)])
+    step(eng, 0.0, 1.0, {1: AISLE, 2: AISLE})
+    eng.book.add_shelf_visit(visit(1, start=2), 1000.0)
+    eng.book.hand_over(1, 2, "cantata", 1500.0, 15, 1800.0, direct=True)
+    step(eng, 1.0, 1.0, {1: AISLE, 2: AISLE})
+    step(eng, 2.0, 2.0, {1: CHECKOUT, 2: AISLE})
+    events = step(eng, 4.0, 1.0, {1: EXIT, 2: EXIT}) + step(eng, 5.0, 4.0, {})
+    assert last_by_person(events) == {1: C, 2: H}
+    assert "건넴으로 묶어 견줌" not in "".join(e.reason for e in events)
 
 
 def test_a_strangers_spare_payment_does_not_cover_without_sharing():

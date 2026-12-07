@@ -49,7 +49,10 @@
 
     든 사람만 바뀐다           건넨 손님 -1 (건넴), 받은 손님 +1 (건네받음)
     결제됨은 물건과 함께 간다    건넨 손님이 그때 가진 것을 모두 결제했으면 결제 1개도 받은 손님에게 옮긴다
-    나갈 때                   결제 안 된 물건을 **든** 손님이 경보. 그 물건을 건넨 손님은 확인 필요 (engine.py)
+    결제는 묶어서 견준다        건넨 손님과 받은 손님은 한 묶음이다 (CustomerBook.party — 건넴으로 이어진 손님 전부). 묶음의
+                              물건 합을 묶음의 결제 합과 견준다: 한 사람의 남는 결제가 다른 사람의 모자란 결제를 메운다
+                              (cover_from_surplus 의 party_only — 사용자 2026-12-07, 후속 99)
+    나갈 때                   묶어서 견줘도 결제가 모자란 물건을 **든** 손님이 경보. 그 물건을 건넨 손님은 확인 필요 (engine.py)
 
 직접 집음 (Handover.direct): 물건이 한 손님에게 적혀 있는데 다른 손님 손에서 보였고, **적혀 있던 손님 손에서는 한 번도 못 봤다**.
 건넨 것이 아니다 — 함께 선반 앞에 있던 두 사람 가운데 집은 사람을 잘못 정했던 것이다 (4차 C12: 장면으로 확인). 물건은 든 손님의
@@ -885,7 +888,22 @@ class CustomerBook:
                 total += min(n, max(0, other.taken - other.paid))
         return total
 
-    def cover_from_surplus(self, customer: Customer, givers_only: bool = False) -> int:
+    def party(self, customer: Customer) -> list[Customer]:
+        """이 손님과 건넴으로 이어진 다른 손님들 (건넨 쪽 · 받은 쪽 모두, 건너 건너 이어진 손님까지). 없으면 빈 목록.
+        건넴이 아닌 것 (직접 집음 · 든 것을 보고 옮김 — Handover.direct) 은 묶지 않는다."""
+        seen, todo = {customer.person_id}, [customer]
+        while todo:
+            c = todo.pop()
+            for h in c.gave + c.got:
+                if h.direct:
+                    continue
+                for pid in (self.resolve(h.giver), self.resolve(h.receiver)):
+                    if pid not in seen and pid in self.customers:
+                        seen.add(pid)
+                        todo.append(self.customers[pid])
+        return [self.customers[p] for p in sorted(seen) if p != customer.person_id]
+
+    def cover_from_surplus(self, customer: Customer, party_only: bool = False) -> int:
         """남는 결제로 이 손님의 모자란 결제를 메운다 (risk.share_surplus_payments). 메운 개수(이 손님의 covered_items)를 돌려준다.
 
         남는 결제 = 다른 손님이 자기 물건보다 많이 결제한 만큼 + 결제 순간 계산대에 아무도 없어 주인을 못 찾은 결제.
@@ -896,11 +914,13 @@ class CustomerBook:
         need = customer.unpaid
         if need <= 0:
             return 0
-        if givers_only:
-            # 건넨 손님의 남는 결제만 — 건넨 손님이 그 물건 값을 냈다 (남는 결제를 매장 전체로 나누지 않을 때 · 계산대 체류로 어림할 때)
-            givers = {self.resolve(h.giver) for h in customer.got if not h.paid and not h.direct}
-            spare = sum(max(0, c.paid - c.taken) for pid, c in self.customers.items() if pid in givers and c is not customer)
-            spare -= sum(c.covered_items for c in self.customers.values() if c is not customer)
+        if party_only:
+            # 건넴으로 묶인 손님들의 남는 결제만 — 건넨 손님과 받은 손님은 하나로 견준다: 묶음의 물건 합 ↔ 묶음의 결제 합
+            # (사용자 2026-12-07, 후속 99. 전에는 건넨 손님의 남는 결제만 받은 손님을 메웠다 — 받은 손님이 대신 낸 것은 못 메웠다).
+            # 남는 결제를 매장 전체로 나누지 않을 때 · 계산대 체류로 어림할 때 쓴다
+            others = self.party(customer)
+            spare = sum(max(0, c.paid - c.taken) for c in others)
+            spare -= sum(c.covered_items for c in others)
             customer.covered_items = max(0, min(need, spare))
             return customer.covered_items
         spare = sum(max(0, c.paid - c.taken) for c in self.customers.values() if c is not customer)
