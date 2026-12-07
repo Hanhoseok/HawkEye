@@ -272,69 +272,48 @@ def test_setting_is_off_by_default_and_needs_the_shelf_camera_items():
     judge, risk = judge_with()
     for i in range(30):
         judge.detail_step(i * 100.0, [], [], [], open_visits=[], products=None)     # 상품 상자가 안 들어온다 — 아무 일도 안 한다
-    assert judge.kinds.spots == [] and judge.lane_alerts == []
+    assert judge.kinds.spots == [] and judge.kind_finds == []
 
 
-def test_swap_alerts_and_the_customer_at_the_shelf_is_not_cleared():
+def test_swap_is_recorded_and_the_verdict_does_not_change():
+    # 탐지만 한다 — 기록에 남기고, 그 사이 선반 앞에 있던 손님의 판정은 그대로다 (알림 · 확인 필요 없음, 후속 97 덧붙임)
     judge, risk = judge_with()
     c = customer(risk, 1)
     judge.fuser.note_band(3000.0, 1)                 # 1번이 그 사이 선반 앞에 있었다
     look(judge, 0, 2.0, SHELF)
     look(judge, 2000, 3.0, [], blocked=True)
     look(judge, 5000, 2.0, swapped())
-    kinds = sorted((a["lane"], a["kind"], a["seen"], a["pid"]) for a in judge.lane_alerts)
+    kinds = sorted((a["lane"], a["kind"], a["seen"], a["pid"]) for a in judge.kind_finds)
     assert kinds == [("L2", "donggwaru", "applecider", 1), ("선반", "applecider", "donggwaru", 1)]   # 애플사이다는 센서 레인이 없다
-    assert c.lane_mismatches == ["선반 (applecider 자리) 에 donggwaru", "L2 (donggwaru 자리) 에 applecider"]
     event = risk._judge(c, frame_at(9000.0))
-    assert event.level == RiskLevel.REVIEW and "레인의 상품과 다른 물품을 놓음" in event.reason and "확인 필요" in event.reason
+    assert event.level == RiskLevel.CLEAR and "다른 물품" not in event.reason and "확인 필요" not in event.reason
 
 
-def test_everyone_who_was_at_the_shelf_is_noted_and_nobody_else():
+def test_record_names_everyone_who_was_at_the_shelf_and_nobody_else():
     judge, risk = judge_with()
-    a, b, other = customer(risk, 1), customer(risk, 2), customer(risk, 3)
+    customer(risk, 1), customer(risk, 2), customer(risk, 3)
     judge.fuser.note_band(3000.0, 1)
     judge.fuser.note_band(4000.0, 2)
     judge.fuser.note_band(9000.0, 3)                 # 3번은 그 뒤에 왔다
     look(judge, 0, 2.0, SHELF)
     look(judge, 2000, 3.0, [], blocked=True)
     look(judge, 5000, 2.0, swapped())
-    assert a.lane_notes and b.lane_notes and not other.lane_notes
-    assert all(al["pids"] == [1, 2] and al["pid"] == -1 for al in judge.lane_alerts)
+    assert all(f["pids"] == [1, 2] and f["pid"] == -1 for f in judge.kind_finds)
 
 
-def test_alert_without_anyone_known_at_the_shelf():
+def test_record_without_anyone_known_at_the_shelf():
     judge, risk = judge_with()
     look(judge, 0, 2.0, SHELF)
     look(judge, 2000, 3.0, [], blocked=True)
     look(judge, 5000, 2.0, swapped())
-    assert len(judge.lane_alerts) == 2 and all(a["pids"] == [] for a in judge.lane_alerts)
+    assert len(judge.kind_finds) == 2 and all(f["pids"] == [] for f in judge.kind_finds)
 
 
-def test_customer_already_gone_is_marked_late():
-    judge, risk = judge_with()
-    c = customer(risk, 1)
-    judge.fuser.note_band(3000.0, 1)
-    look(judge, 0, 2.0, SHELF)
-    look(judge, 2000, 3.0, [], blocked=True)
-    c.departed = True                                # 검사가 끝나기 전에 나가서 판정이 났다
-    look(judge, 5000, 2.0, swapped())
-    assert all(a["late"] == [1] for a in judge.lane_alerts)
-
-
-def test_putting_it_right_is_kept_in_the_alert_list():
+def test_putting_it_right_is_kept_in_the_record():
     judge, risk = judge_with()
     look(judge, 0, 2.0, SHELF)
     look(judge, 2000, 3.0, [], blocked=True)
     look(judge, 5000, 2.0, swapped())
     look(judge, 7000, 3.0, [], blocked=True)
     look(judge, 10000, 2.0, SHELF)
-    assert [a["what"] for a in judge.lane_alerts] == ["wrong", "wrong", "restored", "restored"]
-
-
-def test_merged_customers_keep_the_note_once():
-    judge, risk = judge_with()
-    a, b = customer(risk, 1), customer(risk, 2)
-    a.lane_notes.append("L2 (donggwaru 자리) 에 applecider")
-    b.lane_notes.append("L2 (donggwaru 자리) 에 applecider")
-    risk.book.merge(2, 1)
-    assert risk.book.customers[1].lane_mismatches == ["L2 (donggwaru 자리) 에 applecider"]
+    assert [f["what"] for f in judge.kind_finds] == ["wrong", "wrong", "restored", "restored"]

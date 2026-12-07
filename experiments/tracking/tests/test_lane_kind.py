@@ -2,12 +2,14 @@
 
 평소에는 센서 레인의 종류 = 센서 (레인의 상품). 놓음 기록이 장부(그 종류를 가진 적이 없다)나 선반 물품 종류 검사
 (그 자리에 다른 종류가 섰다 — fusion.shelf_kind_check, 후속 97. 후속 96 에서는 선반 지도의 '생김'이었다)와
-어긋날 때만 그 놓음의 종류를 카메라 쪽으로 적고, 손님은 확인 필요, 레인 알림을 남긴다.
+어긋날 때만 그 놓음의 종류를 카메라 쪽으로 적고 기록(DualJudge.kind_finds)에 남긴다 — 탐지만 한다, 알림을 내거나 손님의 판정을
+바꾸지 않는다 (사용자 결정 2026-12-07, 후속 97 덧붙임).
 """
 
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,11 +84,16 @@ def check(judge, seen: ShelfVisit, start=2000.0, end=6000.0):
     return judge._lane_check(fused, shares, sorted(judge.fuser._sensor_used - used), start, end)
 
 
+def finds(judge) -> list[str]:
+    """그 자리의 상품이 아닌 것이 놓였다고 적힌 기록 — 사람이 읽는 글로."""
+    return [f"{a['lane']} ({a['kind']} 자리) 에 {a['seen'] or '다른 물품'}" for a in judge.kind_finds if a["what"] == "wrong"]
+
+
 def test_putting_back_what_was_taken_is_fine():
     judge, risk = judge_with([count(3000.0, "L1", -1), count(5000.0, "L1", 1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == () and judge.lane_alerts == [] and out.added_kinds == ("cantata",)
+    assert judge.kind_finds == [] and out.added_kinds == ("cantata",)
 
 
 def test_putting_back_an_item_taken_on_an_earlier_visit_is_fine():
@@ -94,7 +101,7 @@ def test_putting_back_an_item_taken_on_an_earlier_visit_is_fine():
     risk.book.add_shelf_visit(shelf_visit(["cantata"], pid=1), 1000.0)             # 앞 방문에서 칸타타를 집었다
     judge.fuser.note_band(4500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == () and judge.lane_alerts == []
+    assert judge.kind_finds == []
 
 
 def test_put_on_a_lane_nobody_took_from_is_a_mismatch():
@@ -102,10 +109,10 @@ def test_put_on_a_lane_nobody_took_from_is_a_mismatch():
     judge, risk = judge_with([count(3000.0, "L1", -1), count(5000.0, "L2", 1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == ("L2 (donggwaru 자리) 에 다른 물품",)
+    assert finds(judge) == ["L2 (donggwaru 자리) 에 다른 물품"]
     assert out.removed_kinds == ("cantata",) and out.added_kinds == (UNKNOWN_KIND,)     # 놓인 것의 종류는 모름 — 동과루로 적지 않는다
     assert (out.removed, out.added) == (1, 1)                                           # 개수는 센서 그대로
-    alert = judge.lane_alerts[0]
+    alert = judge.kind_finds[0]
     assert (alert["lane"], alert["kind"], alert["seen"], alert["pid"]) == ("L2", "donggwaru", None, 1)
     assert "가진 적이 없음" in alert["why"] and "레인의 상품과 다른 물품이 놓임" in out.detail
 
@@ -130,12 +137,11 @@ def test_another_kind_standing_on_the_lane_is_a_mismatch_even_if_the_customer_to
     stand(judge, 2000.0, 4.0, [], blocked=True)
     stand(judge, 6000.0, 1.5, [["donggwaru", *CANTATA_SPOT, 0.9], ["donggwaru", *DONGGWARU_SPOT, 0.9]])
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == ("L1 (cantata 자리) 에 donggwaru",)
+    assert finds(judge) == ["L1 (cantata 자리) 에 donggwaru"]
     assert sorted(out.removed_kinds) == ["cantata", "donggwaru"] and out.added_kinds == ("donggwaru",)   # 들고 나간 것은 칸타타
     assert (out.removed, out.added) == (2, 1)       # 개수는 센서 그대로
-    (alert,) = judge.lane_alerts                    # 검사가 먼저 알렸다 — 방문 쪽은 종류만 고치고 또 알리지 않는다
+    (alert,) = judge.kind_finds                     # 검사가 먼저 적었다 — 방문 쪽은 종류만 고치고 또 적지 않는다
     assert (alert["lane"], alert["kind"], alert["seen"], alert["pid"]) == ("L1", "cantata", "donggwaru", 1)
-    assert risk.book.customers[1].lane_notes == ["L1 (cantata 자리) 에 donggwaru"]
 
 
 def test_camera_extra_put_and_the_sensor_put_are_one_item():
@@ -154,14 +160,14 @@ def test_shelf_map_alone_seeing_another_kind_appear_is_not_a_mismatch():
     judge, risk = judge_with([count(3000.0, "L1", -1), count(3200.0, "L2", -1), count(5000.0, "L1", 1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit(["cantata", "donggwaru"], ["donggwaru"]))
-    assert out.lane_mismatch == () and judge.lane_alerts == []
+    assert judge.kind_finds == []
 
 
 def test_shelf_map_confirming_the_lane_kind_is_fine():
     judge, risk = judge_with([count(3000.0, "L1", -1), count(5000.0, "L1", 1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit(["cantata"], ["cantata"]))
-    assert out.lane_mismatch == () and judge.lane_alerts == []
+    assert judge.kind_finds == []
 
 
 def test_shelf_map_put_without_a_sensor_put_is_not_a_mismatch():
@@ -169,7 +175,7 @@ def test_shelf_map_put_without_a_sensor_put_is_not_a_mismatch():
     judge, risk = judge_with([count(3000.0, "L1", -1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit(["cantata"], ["donggwaru"]))
-    assert out.lane_mismatch == () and judge.lane_alerts == []
+    assert judge.kind_finds == []
 
 
 def test_unknown_kind_in_hand_counts_as_having_it():
@@ -177,13 +183,13 @@ def test_unknown_kind_in_hand_counts_as_having_it():
     risk.book.add_shelf_visit(ShelfVisit(1, "shelf", 0, 0, 1, 0, "shelf", "[shelf] 사라짐"), 1000.0)   # 종류를 모르는 1개
     judge.fuser.note_band(4500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == ()
+    assert judge.kind_finds == []
 
 
 def test_nobody_known_at_the_shelf_is_not_a_mismatch():
     judge, risk = judge_with([count(5000.0, "L2", 1)])
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == () and judge.lane_alerts == []              # 누가 있었는지 모르면 장부로는 말할 수 없다
+    assert judge.kind_finds == []              # 누가 있었는지 모르면 장부로는 말할 수 없다
 
 
 def test_item_counted_first_by_the_sensor_is_not_counted_as_held():
@@ -193,7 +199,7 @@ def test_item_counted_first_by_the_sensor_is_not_counted_as_held():
     risk.book.add_held(HeldItem(1, "cantata", 10, 20, 3000.0, None, 1, (0, 0)), 3000.0)
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == ("L2 (donggwaru 자리) 에 다른 물품",)
+    assert finds(judge) == ["L2 (donggwaru 자리) 에 다른 물품"]
 
 
 def test_setting_off_changes_nothing():
@@ -203,7 +209,7 @@ def test_setting_off_changes_nothing():
     judge.fuser.slot_shelf = {"L1": "shelf", "L2": "shelf"}
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit())
-    assert out.lane_mismatch == () and out.added_kinds == ("donggwaru",)
+    assert judge.kind_finds == [] and out.added_kinds == ("donggwaru",)
 
 
 def test_sensor_only_put_on_a_lane_the_customer_never_took_from():
@@ -211,26 +217,20 @@ def test_sensor_only_put_on_a_lane_the_customer_never_took_from():
     risk.book.add_shelf_visit(shelf_visit(["cantata"], pid=1), 1000.0)
     judge.fuser.note_band(4800.0, 1)
     (out,) = judge._sensor_only(20000.0)
-    assert out.lane_mismatch == ("L2 (donggwaru 자리) 에 다른 물품",) and out.person_id == 1
+    assert finds(judge) == ["L2 (donggwaru 자리) 에 다른 물품"] and out.person_id == 1
 
 
 # ---------------------------------------------------------------------- 판정
 
-def test_customer_who_put_a_wrong_item_is_not_cleared():
-    judge, risk = judge_with([])
-    c = risk.book.add_shelf_visit(ShelfVisit(1, "shelf", 0, 0, 1, 1, "shelf", "[shelf] …", removed_kinds=("cantata",),
-                                             added_kinds=(UNKNOWN_KIND,), lane_mismatch=("L2 (donggwaru 자리) 에 다른 물품",)), 1000.0)
+def test_wrong_item_found_does_not_change_the_verdict():
+    # 탐지만 한다 — 다른 물품을 놓았다고 본 손님도 판정은 그대로다 (알림 · 확인 필요 없음, 후속 97 덧붙임)
+    judge, risk = judge_with([count(3000.0, "L1", -1), count(5000.0, "L2", 1)])
+    judge.fuser.note_band(2500.0, 1)
+    out = check(judge, shelf_visit())
+    assert finds(judge) == ["L2 (donggwaru 자리) 에 다른 물품"]
+    c = risk.book.add_shelf_visit(replace(out, person_id=1), 6000.0)
     event = risk._judge(c, frame_at(9000.0))
-    assert event.level == RiskLevel.REVIEW
-    assert "레인의 상품과 다른 물품을 놓음: L2 (donggwaru 자리) 에 다른 물품 — 확인 필요" in event.reason
-
-
-def test_alarm_stays_an_alarm():
-    judge, risk = judge_with([])
-    c = risk.book.add_shelf_visit(ShelfVisit(1, "shelf", 0, 0, 2, 1, "shelf", "[shelf] …", removed_kinds=("cantata", "donggwaru"),
-                                             added_kinds=("donggwaru",), lane_mismatch=("L1 (cantata 자리) 에 donggwaru",)), 1000.0)
-    event = risk._judge(c, frame_at(9000.0))
-    assert event.level == RiskLevel.HIGH_RISK and "레인의 상품과 다른 물품을 놓음" in event.reason
+    assert event.level == RiskLevel.CLEAR and "다른 물품" not in event.reason and "확인 필요" not in event.reason
 
 
 # ---------------------------------------------------------------------- 센서 기록 이어 읽기

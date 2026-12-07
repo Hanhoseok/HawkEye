@@ -411,9 +411,9 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
         "revivals": {"angle1": _revivals(log, "angle1"), "angle0": _revivals(log, "angle0")},
         "events": events, "actions": actions, "customers": customers, "payments": payments, "links": links,
         "takes0": takes0, "held": held, "visits": visits, "merges": merges,
-        # 센서 레인에 그 레인의 상품이 아닌 것이 놓였다고 본 것 (fusion.lane_kind_check, 후속 96)
-        "lane_alerts": [{**a, "ms": round(a["ms"]), **({"confirmed_ms": round(a["confirmed_ms"])} if "confirmed_ms" in a else {})}
-                        for a in getattr(judge, "lane_alerts", [])],
+        # 그 자리의 상품이 아닌 것이 놓였다고 본 것의 기록 (fusion.lane_kind_check · shelf_kind_check) — 기록만, 판정은 안 바뀐다
+        "kind_finds": [{**a, "ms": round(a["ms"]), **({"confirmed_ms": round(a["confirmed_ms"])} if "confirmed_ms" in a else {})}
+                       for a in getattr(judge, "kind_finds", [])],
         # 선반 물품 종류 검사 (fusion.shelf_kind_check, 후속 97) 가 등록한 자리 · 드러남으로 보고 판정하지 않은 것
         "shelf_kinds": ({"registered_ms": None if judge.kinds.registered_ms is None else round(judge.kinds.registered_ms),
                          "spots": [{"id": s.id, "expected": s.expected, "kind": s.kind, "wrong": s.wrong,

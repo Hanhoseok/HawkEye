@@ -372,19 +372,17 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
 
     # 그 자리의 상품이 아닌 것이 서 있다고 본 것 — 선반 카메라가 선반의 물건 전체를 읽어 사람이 비킬 때마다 판정하거나
     # (fusion.shelf_kind_check, 후속 97), 센서 레인에 놓인 것의 종류를 장부로 따진다 (fusion.lane_kind_check, 후속 96).
-    # 그 선반 앞에 있던 손님은 확인 필요가 된다. what = 'restored' 는 다음 판정에서 제 종류로 돌아온 것
-    for a in data.get("lane_alerts") or []:
+    # 탐지 기록일 뿐이다 — 알림도 아니고 손님의 판정도 안 바뀐다 (후속 97 덧붙임). what = 'restored' 는 제 종류로 돌아온 것
+    for a in data.get("kind_finds") or []:
         who = [p for p in (a.get("pids") or [a["pid"]]) if p in customers]
         tail = (f" (선반 앞에 있던 손님: {' · '.join(_who(p, customers) for p in who)})" if who else "")
         if a.get("what") == "restored":
-            text = f"레인 알림 풀림: {a['lane']} ({a['kind']} 자리) 의 물건이 다시 {a['kind']} 로 읽힘 — {a['why']}{tail}"
-            level = "info"
+            text = f"다른 종류 탐지 풀림: {a['lane']} ({a['kind']} 자리) 의 물건이 다시 {a['kind']} 로 읽힘 — {a['why']}{tail}"
         else:
-            text = (f"레인 알림: {a['lane']} ({a['kind']} 자리) 에 {a['seen'] or '다른 물품'}이 놓임 — {a['why']}{tail}"
-                    + (" — 손님이 나간 뒤에 확인됨" if a.get("late") else ""))
-            level = "warn"
-        facts.append({"level": level, "ms": a["ms"], "text": text})
-        log.append({"ms": a["ms"], "level": level, "text": text})
+            text = (f"다른 종류 탐지: {a['lane']} ({a['kind']} 자리) 에 {a['seen'] or '다른 물품'}이 놓임 — {a['why']}{tail}"
+                    " — 판정에는 안 씀")
+        facts.append({"level": "info", "ms": a["ms"], "text": text})
+        log.append({"ms": a["ms"], "level": "info", "text": text})
 
     # 전체 카메라가 손에 든 상품을 본 때 (fusion.overview_instant) — 센 것은 그때부터 그 손님의 물건이고, 선반 방문이 끝나면 방문의 개수로 바뀐다
     held = data.get("held") or []
