@@ -411,6 +411,8 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
         "revivals": {"angle1": _revivals(log, "angle1"), "angle0": _revivals(log, "angle0")},
         "events": events, "actions": actions, "customers": customers, "payments": payments, "links": links,
         "takes0": takes0, "held": held, "visits": visits, "merges": merges,
+        # 센서 레인에 그 레인의 상품이 아닌 것이 놓였다고 본 것 (fusion.lane_kind_check, 후속 96)
+        "lane_alerts": [{**a, "ms": round(a["ms"])} for a in getattr(judge, "lane_alerts", [])],
         "swaps": [{**s, "ms": round(s["ms"]), "found_ms": round(s["found_ms"]), "seen_ms": round(s.get("seen_ms", s["ms"]))}
                   for s in judge.swaps],
         "asks": [{**a, "ms": round(a["ms"]), "gone_ms": round(a["gone_ms"])} for a in judge.asks],

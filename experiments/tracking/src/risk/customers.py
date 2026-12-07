@@ -97,6 +97,9 @@ class ShelfVisit:
     가를 때 쓴다 (fusion.sensor_kinds). 옛 기록에는 없다 — 그때는 detail 글에서 읽는다."""
     added_kinds: tuple = ()
     """놓은 상품의 종류."""
+    lane_mismatch: tuple = ()
+    """이 방문에서 센서 레인의 종류와 어긋난 물품이 놓였다고 본 것들 (fusion.lane_kind_check, 후속 96) — 사람이 읽는 글
+    (예: "L1 (cantata 자리) 에 donggwaru"). 있으면 이 손님은 나갈 때 정상 통과 대신 확인 필요다."""
     held_ms: float | None = None
     """이 방문에서 꺼낸 상품이 이 손님 손에 들린 것을 전체 카메라가 처음 본 시각 (fusion.overview_owner 일 때만 채운다).
     방문은 선반을 가린 사람이 모두 비켜야 끝나 판정에 늦게 들어온다 — 그 사이 계산대에 다녀온 손님의 결제를 맞춰 보는 데 쓴다."""
@@ -320,6 +323,11 @@ class Customer:
     def _acts(takes: list[TakeCandidate]) -> int:
         """집기 행동 수. 시간이 겹치는 TAKE 후보는 하나로 묶는다."""
         return len(_group_by_overlap(takes))
+
+    @property
+    def lane_mismatches(self) -> list[str]:
+        """이 손님의 방문에서 레인의 종류와 어긋난 물품이 놓인 것들 (fusion.lane_kind_check)."""
+        return [text for v in self.shelf_visits for text in v.lane_mismatch]
 
     @property
     def uncovered_takes(self) -> list[TakeCandidate]:

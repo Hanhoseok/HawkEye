@@ -375,6 +375,8 @@ def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_
         # 센서 기록이 온 순간 그 개수를 장부에 먼저 넣는다 (후속 95) — 선반 방문이 끝나면 방문의 개수 · 주인으로 바뀐다.
         # 센서를 안 쓰는 판정(--sensor 없음)은 sensor_kinds 가 비어 아무것도 안 한다.
         cfg.fusion.sensor_instant = True
+        # 센서 레인에 그 레인의 상품이 아닌 것이 놓이면 그 놓음의 종류는 카메라로, 손님은 확인 필요 (후속 96)
+        cfg.fusion.lane_kind_check = True
         cfg.fusion.count_source = shoots.get(SHOOT).count_source   # 개수를 어느 카메라에서 — 카메라 자리마다 다르다 (3차 전체 카메라, 4차 선반 지도)
         cfg.fusion.sensor_lag_seconds = SENSOR_LAG_S
         cfg.fusion.slot_evidence = False   # 상품 모델이 진열 상품을 다 안다 — 칸 그림 비교는 방문에 안 붙인다 (후속 61, 4차 C16)

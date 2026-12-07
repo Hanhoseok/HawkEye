@@ -370,6 +370,13 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
         facts.append({"level": "info", "ms": used[0]["ms"] if used else None,
                       "text": f"센서 로그: 빠짐 {out_n}개 · 놓임 {in_n}개를 판정에 넣음" + (f" (안 쓴 기록 {left}건)" if left else "")})
 
+    # 센서 레인에 그 레인의 상품이 아닌 것이 놓였다고 본 것 (fusion.lane_kind_check, 후속 96) — 그 손님은 확인 필요가 된다
+    for a in data.get("lane_alerts") or []:
+        text = (f"레인 알림: {a['lane']} ({a['kind']} 자리) 에 {a['seen'] or '다른 물품'}이 놓임 — {a['why']}"
+                + (f" ({_who(a['pid'], customers)})" if a["pid"] in customers else ""))
+        facts.append({"level": "warn", "ms": a["ms"], "text": text})
+        log.append({"ms": a["ms"], "level": "warn", "text": text})
+
     # 전체 카메라가 손에 든 상품을 본 때 (fusion.overview_instant) — 센 것은 그때부터 그 손님의 물건이고, 선반 방문이 끝나면 방문의 개수로 바뀐다
     held = data.get("held") or []
     saw = {"overview": " (전체 카메라가 봄)", "detail": " (선반 카메라가 봄)", "both": " (두 카메라가 봄)"}

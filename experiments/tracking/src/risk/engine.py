@@ -376,6 +376,13 @@ class RiskEngine:
                 level = RiskLevel.REVIEW
                 reason += (" — 건넨 물건이 결제 없이 나감 (받은 사람: "
                            + ", ".join(f"손님 {p}" for p in took) + ") — 확인 필요")
+        wrong = customer.lane_mismatches
+        if wrong:
+            # 센서 레인에 그 레인의 상품이 아닌 것을 놓았다 — 센서의 종류를 못 믿게 만드는 행동이다. 정상 통과로 내지 않는다
+            # (경보는 그대로 경보). 사용자 결정 2026-12-07, 후속 96
+            reason += " — 레인의 상품과 다른 물품을 놓음: " + ", ".join(wrong) + " — 확인 필요"
+            if level == RiskLevel.CLEAR:
+                level = RiskLevel.REVIEW
         if how:
             reason += f" — {how}"
         return RiskEvent(

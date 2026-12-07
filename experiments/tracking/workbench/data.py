@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 30
+VERSION = 31
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -75,7 +75,9 @@ VERSION = 30
     옛 판정(40 / 42)으로 남아 있던 것도 이 번호로 다시 만들어진다 (41 / 42, N04). 정답표가 없는 회차는 이름 첫 글자로 세트 · 정답을 매기고 (카드의 by_name),
     이름으로도 모르는 짝(5차 L1 · S1)은 채점에서 뺀다 (카드의 unscored — 점수 합계에 안 든다).
 30: 센서 기록이 온 순간 그 개수를 먼저 센다 (fusion.sensor_instant, 후속 95). '손에 든 것을 봄' 줄에 센서가 센 것(+1 · −1)이 함께 그려지고,
-    같은 종류를 카메라가 먼저 센 줄은 센서 기록이 온 때에 끝난다. 화면의 물건 개수는 그 줄의 count 를 더한다."""
+    같은 종류를 카메라가 먼저 센 줄은 센서 기록이 온 때에 끝난다. 화면의 물건 개수는 그 줄의 count 를 더한다.
+31: 센서가 센 방문에 종류를 적는다 (한계 D-44 — 건넴 판정이 달라진다) · 센서 레인에 그 레인의 상품이 아닌 것이 놓였는지 본다
+    (fusion.lane_kind_check, 보기 데이터의 lane_alerts) · 센서 기록을 앞 기록의 개수와 이어 읽는다 (후속 96)."""
 RUN_KEY = "current"
 
 

@@ -240,6 +240,8 @@ class ShelfEventFuser:
         covered = set(self.config.sensor_kinds.values())
         by_kind: dict[str, int] = {}
         """꺼낸 것의 종류별 개수 — 주인을 못 정했을 때 '그 종류를 먼저 든 사람'을 묻는 데 쓴다."""
+        merged: tuple[tuple, tuple] | None = None
+        """센서가 센 방문의 (꺼낸 종류들, 놓은 종류들) — 종류별로 합친 그대로 방문 기록에 적는다 (후속 96, 한계 D-44)."""
         if covered:
             # 종류별로 합친다: 센서 레인의 종류는 센서 개수만, 나머지 종류는 카메라(count_source 가 정한 쪽) 개수
             sensor = self._sensor_between(start_ms, end_ms, visit.shelf, cam_removed, cam_added)
@@ -272,6 +274,15 @@ class ShelfEventFuser:
                 if s.delta_g < 0:
                     kinds[self.config.sensor_kinds.get(s.slot, s.slot)] += self._sensor_counts([s])[0]
             by_kind = dict(kinds)
+            if sensor:
+                # 센서가 센 방문은 종류도 합친 대로 적는다: 센서 레인의 종류는 센서(레인의 상품), 나머지는 카메라가 본 종류.
+                # 전에는 선반 지도가 본 종류만 남았다 — 선반 지도가 못 본 방문은 '종류 모름'으로 장부에 들어가 건넴 찾기가
+                # 아무 종류와나 맞췄다 (5차 C05: 동과루를 집은 손님의 물건이 벽 그림을 읽은 사과사이다와 맞춰져 넘어감)
+                put = Counter(rest_added)
+                for s in sensor:
+                    if s.delta_g > 0:
+                        put[self.config.sensor_kinds.get(s.slot, s.slot)] += self._sensor_counts([s])[1]
+                merged = (tuple(sorted(kinds.elements())), tuple(sorted(put.elements())))
             parts = [f"센서 {s.slot} {self._delta_text(s)}" for s in sensor]
             parts += [f"카메라 {k} -{n}" for k, n in sorted(rest_removed.items())]
             parts += [f"카메라 {k} +{n}" for k, n in sorted(rest_added.items())]
@@ -336,6 +347,8 @@ class ShelfEventFuser:
                       source=source, zone=self.config.shelf_zone, slot_change=slot_change,
                       start_frame=self.overview_axis.to_frame(start_ms), end_frame=self.overview_axis.to_frame(end_ms),
                       detail=detail + extra)
+        if merged is not None:
+            out = replace(out, removed_kinds=merged[0], added_kinds=merged[1])
         if held:
             out, how = self._share(out, held, how, start_ms, end_ms, kept)
         elif owner is not None and self.holders is not None and (by_kind if covered else seen):
@@ -473,11 +486,13 @@ class ShelfEventFuser:
             owners = self._touch_owners(early, late, self.slot_shelf.get(s.slot, s.slot))
             owner, how = (owners.pop(), "손-칸 접촉") if len(owners) == 1 else (self._band_owner(early, late), "선반 앞 한 명")
             removed, added = self._sensor_counts([s])
+            kind = self.config.sensor_kinds.get(s.slot)     # 레인의 상품을 아는 센서면 종류도 적는다 (후속 96)
             visit = ShelfVisit(person_id=owner if owner is not None else -1, shelf=self.slot_shelf.get(s.slot, s.slot),
                                start_frame=self.overview_axis.to_frame(early),
                                end_frame=self.overview_axis.to_frame(late),
                                removed=removed, added=added, zone=self.config.shelf_zone,
-                               detail=f"센서 {s.slot} {self._delta_text(s)}", source="sensor")
+                               detail=f"센서 {s.slot} {self._delta_text(s)}", source="sensor",
+                               removed_kinds=(kind,) * removed if kind else (), added_kinds=(kind,) * added if kind else ())
             self.records.append(FusedRecord("sensor", s.at_ms, s.time_ms, visit.person_id,
                                             how if owner is not None else "모름", visit.detail))
             out.append(visit)
