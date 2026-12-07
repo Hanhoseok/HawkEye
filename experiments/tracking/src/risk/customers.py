@@ -128,6 +128,11 @@ class HeldItem:
     """손에서 처음 본 시각. 선반 방문의 시간과 견주는 데 쓴다."""
     item: int | None = None
     """물건 번호 (fusion.item_tracks — 물건 단위로 센 것). 없으면 '사람 · 종류마다 1개'로 센 것이다."""
+    count: int = 1
+    """개수 변화. 카메라가 본 것은 늘 +1. 센서 기록으로 먼저 센 것은 꺼냄 +1 · 되돌림 −1."""
+    sensor: tuple[int, int] | None = None
+    """센서 기록으로 먼저 센 것이면 (센서 기록 번호, 그 기록 안에서 몇째) (fusion.sensor_instant). 그 기록을 묶은 방문이 들어오면 지운다
+    (CustomerBook.drop_sensed) — 시간으로 지우는 drop_held 는 이것을 안 건드린다."""
 
     def covers(self, take: TakeCandidate) -> bool:
         return take.start_frame <= self.end_frame and take.end_frame >= self.start_frame
@@ -135,7 +140,7 @@ class HeldItem:
 
 KIND_NAMES = {
     "TAKE": "집음", "RETURN": "놓음", "MOVE": "자리 바뀜",
-    "TOUCH": "만지기만", "LOOK": "구경", "UNVERIFIED": "확인 못 한 집기 동작", "HELD": "든 것을 봄",
+    "TOUCH": "만지기만", "LOOK": "구경", "UNVERIFIED": "확인 못 한 집기 동작", "HELD": "든 것을 봄", "SENSED": "센서가 셈",
     "GIVE": "건넴", "GET": "건네받음", "MINE": "직접 집음", "THEIRS": "다른 손님이 집음",
 }
 
@@ -354,6 +359,10 @@ class Customer:
                 reach_frames=tuple((t.start_frame, t.end_frame) for t in group),
             ))
         for h in self.held:
+            if h.sensor is not None:
+                acts.append(ShelfAction(person_id=self.person_id, kind="SENSED", count=h.count, start_frame=h.end_frame,
+                                        end_frame=h.end_frame, evidence="센서", detail=h.name))
+                continue
             acts.append(ShelfAction(person_id=self.person_id, kind="HELD", count=1, start_frame=h.end_frame, end_frame=h.end_frame,
                                     evidence="전체 카메라", detail=h.name))
         return sorted(acts, key=lambda a: a.start_frame)
@@ -399,7 +408,7 @@ class Customer:
                 if act.count:
                     add(UNKNOWN_KIND, act.count)
         for h in self.held:
-            add(h.name, 1)
+            add(h.name, h.count)
         groups = len(_group_by_overlap(self.uncovered_takes))
         if groups:
             add(UNKNOWN_KIND, groups)
@@ -423,6 +432,9 @@ class Customer:
         held = sum(a.count for a in acts if a.kind == "HELD")
         if held:
             parts.append(f"든 것을 봄 {held}개")
+        sensed = [a.count for a in acts if a.kind == "SENSED"]
+        if sensed:
+            parts.append(f"센서가 셈 {sum(sensed):+d}개")
         for direct, items, text in ((True, self.got, "직접 집음 {n}개 ({who} 에게 적혀 있던 것)"), (False, self.got, "건네받음 {n}개 ({who} 에게서)"),
                                     (True, self.gave, "다른 손님이 집음 {n}개 ({who})"), (False, self.gave, "건넴 {n}개 ({who} 에게)")):
             some = [h for h in items if h.direct == direct]
@@ -643,9 +655,9 @@ class CustomerBook:
             # 물건 단위로 센 것(item 이 있는 것)은 물건마다 따로다 — 같은 종류 둘도 그대로 둔다
             first: dict[str, HeldItem] = {}
             for h in sorted(c.held, key=lambda h: h.seen_ms):
-                if h.item is None:
+                if h.item is None and h.sensor is None:
                     first.setdefault(h.name, h)
-            c.held = [h for h in c.held if h.item is not None or first[h.name] is h]
+            c.held = [h for h in c.held if h.item is not None or h.sensor is not None or first[h.name] is h]
         self.rebalance()
         return len(from_a) + len(from_b)
 
@@ -673,11 +685,23 @@ class CustomerBook:
         """[start_ms, until_ms] 에 손에서 처음 본 '든 것'을 모든 손님에게서 지운다 — 그 시간을 덮는 선반 방문이 대신한다."""
         gone = []
         for c in self.customers.values():
-            keep = [h for h in c.held if not start_ms <= h.seen_ms <= until_ms]
-            gone += [h for h in c.held if start_ms <= h.seen_ms <= until_ms]
+            keep = [h for h in c.held if h.sensor is not None or not start_ms <= h.seen_ms <= until_ms]
+            gone += [h for h in c.held if h.sensor is None and start_ms <= h.seen_ms <= until_ms]
             c.held = keep
         self.rebalance()
         return gone
+
+    def drop_sensed(self, events: set[int], unit: int | None = None) -> int:
+        """센서 기록으로 먼저 센 것 가운데 그 기록(번호)을 묶은 방문이 장부에 들어오는 것을 지운다 (fusion.sensor_instant). 지운 개수.
+        unit 을 주면 그 기록 안의 그 한 개만 (주인을 옮길 때)."""
+        n = 0
+        for c in self.customers.values():
+            keep = [h for h in c.held if h.sensor is None or h.sensor[0] not in events or (unit is not None and h.sensor[1] != unit)]
+            n += len(c.held) - len(keep)
+            c.held = keep
+        if n:
+            self.rebalance()
+        return n
 
     def add_shelf_visit(self, visit: ShelfVisit, now_ms: float) -> Customer | None:
         """선반 방문 결과를 그 손님에게 붙인다. 누구 것인지 모르는(번호 0 이하) 변화는 세기만 한다."""

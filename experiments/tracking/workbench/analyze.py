@@ -373,24 +373,42 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
     # 전체 카메라가 손에 든 상품을 본 때 (fusion.overview_instant) — 센 것은 그때부터 그 손님의 물건이고, 선반 방문이 끝나면 방문의 개수로 바뀐다
     held = data.get("held") or []
     saw = {"overview": " (전체 카메라가 봄)", "detail": " (선반 카메라가 봄)", "both": " (두 카메라가 봄)"}
+    # 센서 기록이 온 순간 먼저 센 것 (fusion.sensor_instant, 후속 95) 도 이 줄에 함께 그린다 — 같은 종류의 센서 기록이 오면
+    # 카메라가 센 줄은 거기서 끝나고 센서 줄이 잇는다
+    def first(h: dict) -> str:
+        who = _who(h["pid"], customers)
+        if h.get("cam") == "sensor":
+            n = h.get("count", 1)
+            return f"센서 기록: {h['name']} {'꺼냄' if n > 0 else '되돌림'} — {who}에게 {n:+d}개 먼저 셈 (주인: {h.get('how') or '?'})"
+        return f"{who} 손에 {h['name']} — 바로 1개로 셈{saw.get(h.get('cam', ''), '')}"
+
+    def after(h: dict) -> str:
+        if h.get("end") == "놓음":
+            return " · 선반에 도로 놓음"
+        if h.get("end") == "옮김":
+            return " · 그 종류를 손에 든 사람이 보여 그 손님에게 옮김"
+        if h.get("by") == "sensor":
+            return " · 그 종류의 센서 기록이 와서 센서가 대신 셈"
+        return " · 선반 방문이 끝나 방문의 개수로 바뀜" if h["until"] is not None else " · 덮는 선반 방문 없음 (그대로 남음)"
+
+    def skipped(h: dict) -> str:
+        if h.get("cam") == "sensor":
+            return f"센서 기록: {h['name']} {'꺼냄' if h.get('count', 1) > 0 else '되돌림'} — 아직 안 셈: {h['why']}"
+        return f"{_who(h['pid'], customers)} 손에 {h['name']} — 안 셈: {h['why']}{saw.get(h.get('cam', ''), '')}"
+
     rows.append({"label": "손에 든 것을 봄", "group": "전체 카메라", "who": None,
                  "segs": [{"s": h["ms"], "e": h["until"] if h["until"] is not None else h["ms"] + 400,
-                           "who": h["pid"] if h["pid"] in customers else None, "tone": "take",
-                           "tip": f"{_who(h['pid'], customers)} 손에 {h['name']} — 바로 1개로 셈{saw.get(h.get('cam', ''), '')}"
-                                  + (" · 선반에 도로 놓음" if h.get("end") == "놓음"
-                                     else " · 선반 방문이 끝나 방문의 개수로 바뀜" if h["until"] is not None else " · 덮는 선반 방문 없음 (그대로 남음)")}
-                          for h in held if h["counted"]],
-                 "marks": [{"ms": h["ms"], "tone": "quiet",
-                            "tip": f"{_who(h['pid'], customers)} 손에 {h['name']} — 안 셈: {h['why']}{saw.get(h.get('cam', ''), '')}"}
-                           for h in held if not h["counted"]]})
+                           "who": h["pid"] if h["pid"] in customers else None, "tone": "put" if h.get("count", 1) < 0 else "take",
+                           "tip": first(h) + after(h)} for h in held if h["counted"]],
+                 "marks": [{"ms": h["ms"], "tone": "quiet", "tip": skipped(h)} for h in held if not h["counted"]]})
     for h in held:
         log.append({"ms": h["ms"], "level": "info",
-                    "text": f"전체 카메라: {_who(h['pid'], customers)} 손에 {h['name']}" + (" — 바로 1개로 셈" if h["counted"] else f" — 안 셈 ({h['why']})")})
+                    "text": ("" if h.get("cam") == "sensor" else "전체 카메라: ") + (first(h) if h["counted"] else skipped(h))})
 
     actions = [a for a in data["actions"] if a["kind"] != "LOOK"]
     rows.append({"label": "행동 판정", "group": "결론", "marks": [], "who": None,
                  "segs": [{"s": a["start"], "e": max(a["end"], a["start"] + 200), "who": a["pid"] if a["pid"] in customers else None,
-                           "tone": {"TAKE": "take", "HELD": "take", "GET": "take", "MINE": "take", "PUT": "put", "GIVE": "put",
+                           "tone": {"TAKE": "take", "HELD": "take", "SENSED": "take", "GET": "take", "MINE": "take", "PUT": "put", "GIVE": "put",
                                     "THEIRS": "put"}.get(a["kind"]),
                            # 건넴 · 직접 집음은 누구와의 일인지를 쓴다 (개수 변화 +1 · -1 은 안 쓴다 — 가진 개수는 결과로 본다)
                            "tip": f"{_who(a['pid'], customers)}: {a['name']}"
