@@ -1,6 +1,7 @@
 """센서가 센 방문에 종류를 적고 (한계 D-44), 센서 레인에 그 레인의 상품이 아닌 것이 놓였는지 본다 (fusion.lane_kind_check, 후속 96).
 
-평소에는 센서 레인의 종류 = 센서 (레인의 상품). 놓음 기록이 장부(그 종류를 가진 적이 없다)나 선반 지도(다른 종류가 생겼다)와
+평소에는 센서 레인의 종류 = 센서 (레인의 상품). 놓음 기록이 장부(그 종류를 가진 적이 없다)나 선반 물품 종류 검사
+(그 자리에 다른 종류가 섰다 — fusion.shelf_kind_check, 후속 97. 후속 96 에서는 선반 지도의 '생김'이었다)와
 어긋날 때만 그 놓음의 종류를 카메라 쪽으로 적고, 손님은 확인 필요, 레인 알림을 남긴다.
 """
 
@@ -78,7 +79,7 @@ def check(judge, seen: ShelfVisit, start=2000.0, end=6000.0):
     used = set(judge.fuser._sensor_used)
     fused = judge.fuser.detail_visit(seen, start, end)
     shares = judge.fuser.take_shares()
-    return judge._lane_check(fused, shares, sorted(judge.fuser._sensor_used - used), start, end, seen)
+    return judge._lane_check(fused, shares, sorted(judge.fuser._sensor_used - used), start, end)
 
 
 def test_putting_back_what_was_taken_is_fine():
@@ -109,15 +110,51 @@ def test_put_on_a_lane_nobody_took_from_is_a_mismatch():
     assert "가진 적이 없음" in alert["why"] and "레인의 상품과 다른 물품이 놓임" in out.detail
 
 
-def test_shelf_map_seeing_another_kind_appear_is_a_mismatch_even_if_the_customer_took_from_that_lane():
-    # 칸타타(L1) · 동과루(L2)를 꺼내고 L1 에 동과루를 놓았다 — 센서로는 '칸타타를 되돌림'과 같다. 선반 지도가 동과루가 생긴 것을 봤다
+def stand(judge, start_ms: float, seconds: float, items: list, blocked: bool = False) -> None:
+    """선반 카메라가 그 시간 동안 본 선반 (선반 물품 종류 검사에 바로 넣는다)."""
+    for i in range(int(seconds * 10)):
+        for e in judge.kinds.update(start_ms + i * 100.0, items, blocked):
+            judge._kind_event(e)
+
+
+CANTATA_SPOT, DONGGWARU_SPOT = (300, 100, 330, 160), (260, 100, 290, 160)
+
+
+def test_another_kind_standing_on_the_lane_is_a_mismatch_even_if_the_customer_took_from_that_lane():
+    # 칸타타(L1) · 동과루(L2)를 꺼내고 L1 에 동과루를 놓았다 — 센서로는 '칸타타를 되돌림'과 같다.
+    # 선반 카메라가 사람이 비킨 뒤 칸타타 자리에 동과루가 서 있는 것을 봤다 (선반 지도는 같은 자리의 종류 바뀜을 변화로 안 친다)
+    judge, risk = judge_with([count(3000.0, "L1", -1), count(3200.0, "L2", -1), count(5000.0, "L1", 1)], shelf_kind_check=True)
+    risk.book.add_shelf_visit(shelf_visit(pid=1), 500.0)
+    judge.fuser.note_band(2500.0, 1)
+    stand(judge, 0.0, 1.5, [["cantata", *CANTATA_SPOT, 0.9], ["donggwaru", *DONGGWARU_SPOT, 0.9]])
+    stand(judge, 2000.0, 4.0, [], blocked=True)
+    stand(judge, 6000.0, 1.5, [["donggwaru", *CANTATA_SPOT, 0.9], ["donggwaru", *DONGGWARU_SPOT, 0.9]])
+    out = check(judge, shelf_visit())
+    assert out.lane_mismatch == ("L1 (cantata 자리) 에 donggwaru",)
+    assert sorted(out.removed_kinds) == ["cantata", "donggwaru"] and out.added_kinds == ("donggwaru",)   # 들고 나간 것은 칸타타
+    assert (out.removed, out.added) == (2, 1)       # 개수는 센서 그대로
+    (alert,) = judge.lane_alerts                    # 검사가 먼저 알렸다 — 방문 쪽은 종류만 고치고 또 알리지 않는다
+    assert (alert["lane"], alert["kind"], alert["seen"], alert["pid"]) == ("L1", "cantata", "donggwaru", 1)
+    assert risk.book.customers[1].lane_notes == ["L1 (cantata 자리) 에 donggwaru"]
+
+
+def test_camera_extra_put_and_the_sensor_put_are_one_item():
+    # 선반 지도가 그 놓음을 '동과루 생김'으로 따로 봐서 카메라 몫으로 이미 더해져 있다 — 센서의 놓음과 같은 물건, 한 번만 센다
+    judge, risk = judge_with([count(3000.0, "L1", -1), count(3200.0, "L2", -1), count(5000.0, "L1", 1)], shelf_kind_check=True)
+    judge.fuser.note_band(2500.0, 1)
+    stand(judge, 0.0, 1.5, [["cantata", *CANTATA_SPOT, 0.9], ["donggwaru", *DONGGWARU_SPOT, 0.9]])
+    stand(judge, 2000.0, 4.0, [], blocked=True)
+    stand(judge, 6000.0, 1.5, [["donggwaru", *CANTATA_SPOT, 0.9], ["donggwaru", *DONGGWARU_SPOT, 0.9]])
+    out = check(judge, shelf_visit(["cantata", "donggwaru"], ["donggwaru"]))
+    assert out.added_kinds == ("donggwaru",) and (out.removed, out.added) == (2, 1)
+
+
+def test_shelf_map_alone_seeing_another_kind_appear_is_not_a_mismatch():
+    # 후속 96 의 근거 ② (선반 지도의 '생김') 는 뺐다 — 선반 물품 종류 검사가 확인한 것만 쓴다
     judge, risk = judge_with([count(3000.0, "L1", -1), count(3200.0, "L2", -1), count(5000.0, "L1", 1)])
     judge.fuser.note_band(2500.0, 1)
     out = check(judge, shelf_visit(["cantata", "donggwaru"], ["donggwaru"]))
-    assert out.lane_mismatch == ("L1 (cantata 자리) 에 donggwaru",)
-    assert sorted(out.removed_kinds) == ["cantata", "donggwaru"] and out.added_kinds == ("donggwaru",)   # 들고 나간 것은 칸타타
-    assert (out.removed, out.added) == (2, 1)       # 선반 지도가 본 놓음과 센서의 놓음은 같은 물건 — 한 번만 센다
-    assert judge.lane_alerts[0]["seen"] == "donggwaru" and "선반 지도" in judge.lane_alerts[0]["why"]
+    assert out.lane_mismatch == () and judge.lane_alerts == []
 
 
 def test_shelf_map_confirming_the_lane_kind_is_fine():

@@ -35,6 +35,7 @@ from .confusion import ConfusionWatch
 from .item_tracks import SAME_MOMENT_MS, ItemEvent, ItemTracker
 from .overview_count import HOLD_WITHIN_MS, HolderTracker, OverviewCounter
 from .shelf_events import SensorEvent, ShelfEventFuser, TimeAxis
+from .shelf_kinds import ShelfKindWatch
 
 SENSOR_COUNTS = "센서가 세는 종류 — 센서 기록을 따름"
 """카메라가 손에서 본 물건을 안 센 까닭: 그 종류는 센서가 이 방문에서 이미 세고 있다 (fusion.sensor_instant)."""
@@ -86,6 +87,9 @@ class DualJudge:
         """선반 카메라의 상품 상자를 물건 단위로 따라간 것 (fusion.item_tracks_detail). 신원은 선반 카메라 화면의 것 — 셀 때 손님으로 잇는다."""
         self.detail_region = OverviewCounter(score=config.overview_count_score) if self.items_detail is not None else None
         """선반 카메라 화면의 선반 자리 — 전체 카메라와 같은 방법 (처음 1초에 본 상품 상자를 감싼 네모) 으로 잡는다."""
+        self.kinds = (ShelfKindWatch(config.shelf_kind_hold_seconds, config.overview_count_score)
+                      if config.shelf_kind_check else None)
+        """선반 물품 종류 검사 (fusion.shelf_kind_check). detail_step 에 선반 카메라의 모든 장면 상품 상자(products)가 들어와야 돈다."""
         self.fuser = ShelfEventFuser(config, self.linker, detail_axis, overview_axis, slot_shelf, sensors, self.counter,
                                      self.holders)
         self.visit_delay_ms = self.VISIT_DELAY_MS
@@ -155,6 +159,8 @@ class DualJudge:
         (fusion.sensor_instant). 줄: count(+1 꺼냄 · −1 되돌림) · sensor((기록 번호, 몇째)) · lane · how(주인을 정한 근거) ·
         counted(주인을 정해 장부에 넣었나 — 못 정했으면 pid = −1, why = 까닭)."""
         self._sensor_end: dict[int, float] = {}
+        if self.kinds is not None:
+            self.kinds.reset()
         self.lane_alerts: list[dict] = []
         """센서 레인에 그 레인의 상품이 아닌 것이 놓였다고 본 것 (fusion.lane_kind_check): ms(놓음 기록의 시각) · lane · kind(레인의 상품) ·
         seen(카메라가 본 종류, 못 봤으면 None) · pid(그 방문의 손님, 모르면 -1) · why(근거)."""
@@ -498,6 +504,12 @@ class DualJudge:
                                 appearance(pid) if appearance else None, floor, ray)
             boxes[pid] = obs.bbox
         self._note_boxes("detail", pts_ms, boxes)
+        if self.kinds is not None and products is not None:
+            # 선반 자리(처음 1초의 상품 상자를 감싼 네모)를 쓰는 실행이면 그 안의 상자만 본다 — 아직 못 잡았으면 기다린다
+            region = self.detail_region.region if self.detail_region is not None else None
+            if self.detail_region is None or region is not None:
+                for e in self.kinds.update(pts_ms, products, bool(self._open_visits), region):
+                    self._kind_event(e)
         if self.items_detail is not None and products is not None:
             hands = [(resolve(o.person_id) if resolve else o.person_id, o.bbox, getattr(o, "keypoints", None))
                      for o in identities if o.person_id > 0]
@@ -1033,11 +1045,42 @@ class DualJudge:
 
     # ------------------------------------------------------------------ 레인의 상품이 아닌 것이 놓였나 (fusion.lane_kind_check)
 
-    def _lane_check(self, fused: ShelfVisit, shares: list[ShelfVisit], used: list[int], start_ms: float, end_ms: float,
-                    seen: ShelfVisit | None = None) -> ShelfVisit:
+    def _kind_event(self, e: dict) -> None:
+        """선반 물품 종류 검사가 낸 것 하나 (어긋남 · 바로잡힘) — 레인 알림에 적고, 어긋남이면 그 사이 선반 앞에 있던 손님에게 적는다."""
+        lanes = [lane for lane, k in self.config.sensor_kinds.items() if k == e["expected"]]
+        lane = lanes[0] if len(lanes) == 1 else "선반"      # 그 종류의 센서 레인이 하나면 그 이름으로 (레인 구역은 안 쓴다)
+        text = f"{lane} ({e['expected']} 자리) 에 {e['seen']}"
+        row = {"ms": e["ms"], "confirmed_ms": e["confirmed_ms"], "lane": lane, "kind": e["expected"], "seen": e["seen"],
+               "pid": -1, "pids": [], "late": [], "what": e["what"], "box": list(e["box"]),
+               "why": f"선반 카메라가 그 자리의 물건을 {self.config.shelf_kind_hold_seconds:g}초 이어서 그 종류로 읽음"}
+        if e["what"] != "wrong":
+            self.lane_alerts.append(row)
+            return
+        book = getattr(self.risk, "book", None)
+        people: list[int] = []
+        if book is not None and e["start_ms"] is not None and e["end_ms"] is not None:
+            people = sorted({book.resolve(p) for p in self.fuser.present(e["start_ms"], e["end_ms"])})
+        for p in people:
+            c = book.customers.get(p)
+            if c is None:
+                continue
+            if text not in c.lane_mismatches:
+                c.lane_notes.append(text)
+            if c.departed:
+                row["late"].append(p)       # 이미 나가서 판정이 났다 — 알림만 남는다
+        row["pids"], row["pid"] = people, people[0] if len(people) == 1 else -1
+        for a in self.lane_alerts:
+            # 같은 일을 센서 + 장부 근거(_lane_check)가 먼저 적었으면 거기에 보탠다
+            if a.get("what", "wrong") == "wrong" and a["kind"] == e["expected"] and a.get("seen") in (None, e["seen"])                     and e["start_ms"] is not None and e["start_ms"] <= a["ms"] <= e["confirmed_ms"]:
+                a.update({k: v for k, v in row.items() if k not in ("ms", "pid", "why")}, seen=e["seen"],
+                         why=a["why"] + " · " + row["why"])
+                return
+        self.lane_alerts.append(row)
+
+    def _lane_check(self, fused: ShelfVisit, shares: list[ShelfVisit], used: list[int], start_ms: float,
+                    end_ms: float) -> ShelfVisit:
         """방금 만든 방문(fused + 사람별로 나눈 나머지 shares)이 묶은 센서 기록(used) 가운데 놓음을 본다 — 그 레인의 상품이 아닌 것이
-        놓였으면 그 놓음의 종류를 카메라가 본 것으로 바꾸고 표시한 방문을 돌려준다 (규칙은 설정 fusion.lane_kind_check 의 설명).
-        seen = 선반 카메라가 만든 방문 (선반 지도가 본 종류) — 센서만의 방문이면 None."""
+        놓였으면 그 놓음의 종류를 카메라가 본 것으로 바꾸고 표시한 방문을 돌려준다 (규칙은 설정 fusion.lane_kind_check 의 설명)."""
         book = getattr(self.risk, "book", None)
         kinds = self.config.sensor_kinds
         if not self.config.lane_kind_check or book is None or not kinds or not used:
@@ -1062,21 +1105,16 @@ class DualJudge:
             c = book.customers.get(p)
             if c is not None:
                 have.update({k: n for k, n in replace(c, held=[h for h in c.held if h.sensor is None]).picked_kinds().items() if n > 0})
-        # ② 선반 지도: '생김'으로 본 종류 가운데 센서의 놓음과 안 맞는 것
-        from .shelf_events import visit_kinds
-
-        extra = Counter(visit_kinds(seen)[1]) if seen is not None else Counter()
-        extra.subtract(Counter(kind for _, kind, _ in put))
-        spare = sorted((+extra).elements())         # 선반 지도는 생겼다고 봤는데 센서의 놓음에는 없는 종류들
-        confirmed = Counter(visit_kinds(seen)[1]) if seen is not None else Counter()
+        # ② 선반 물품 종류 검사: 이 방문이 시작된 뒤 그 레인의 상품 자리에 다른 종류가 선 것을 선반 카메라가 확인했다
+        stood: dict[str, list[str]] = {}
+        if self.kinds is not None:
+            for e in self.kinds.events:
+                if e["what"] == "wrong" and e["ms"] >= start_ms:
+                    stood.setdefault(e["expected"], []).append(e["seen"])
         wrong: list[tuple[str, str, str | None, float, str]] = []
         for lane, kind, ms in put:
-            if confirmed[kind] > 0:
-                confirmed[kind] -= 1                # 선반 지도도 그 종류가 놓인 것을 봤다
-                have[kind] -= 1 if have[kind] > 0 else 0
-                continue
-            if spare:
-                wrong.append((lane, kind, spare.pop(0), ms, "선반 지도가 다른 종류가 놓인 것을 봄"))
+            if stood.get(kind):
+                wrong.append((lane, kind, stood[kind].pop(0), ms, "선반 카메라가 그 자리에 다른 종류가 선 것을 봄"))
             elif have[kind] > 0 or have[UNKNOWN_KIND] > 0:
                 key = kind if have[kind] > 0 else UNKNOWN_KIND
                 have[key] -= 1                      # 가진 것을 도로 놓았다
@@ -1097,7 +1135,11 @@ class DualJudge:
             elif kind in added:
                 added[added.index(kind)] = other or UNKNOWN_KIND
             texts.append(f"{lane} ({kind} 자리) 에 {other or '다른 물품'}")
-            self.lane_alerts.append({"ms": ms, "lane": lane, "kind": kind, "seen": other, "pid": fused.person_id, "why": why})
+            if any(a.get("what", "wrong") == "wrong" and a["kind"] == kind and a.get("seen") == other and a["ms"] >= start_ms
+                   for a in self.lane_alerts if other is not None):
+                continue                            # 선반 물품 종류 검사가 이미 알렸다 — 방문의 종류만 고친다
+            self.lane_alerts.append({"ms": ms, "lane": lane, "kind": kind, "seen": other, "pid": fused.person_id, "why": why,
+                                     "what": "wrong"})
         return replace(fused, added=fused.added - same, added_kinds=tuple(added), lane_mismatch=fused.lane_mismatch + tuple(texts),
                        detail=fused.detail + " / 레인의 상품과 다른 물품이 놓임: " + ", ".join(texts))
 
@@ -1194,7 +1236,7 @@ class DualJudge:
                 if fused.added > 0:
                     self._put_back.append((start_ms, stop_ms))
                 shares = self.fuser.take_shares()    # 든 사람별로 나눈 방문의 나머지 몫 (fusion.overview_owner)
-                fused = self._lane_check(fused, shares, sorted(self.fuser._sensor_used - used), start_ms, stop_ms, visit)
+                fused = self._lane_check(fused, shares, sorted(self.fuser._sensor_used - used), start_ms, stop_ms)
                 visits.append(fused)
                 visits += shares
                 if self.config.unchanged_clears_all and fused.removed == 0 and fused.added == 0                         and fused.slot_change is None:

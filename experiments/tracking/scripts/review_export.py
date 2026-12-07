@@ -412,7 +412,16 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
         "events": events, "actions": actions, "customers": customers, "payments": payments, "links": links,
         "takes0": takes0, "held": held, "visits": visits, "merges": merges,
         # 센서 레인에 그 레인의 상품이 아닌 것이 놓였다고 본 것 (fusion.lane_kind_check, 후속 96)
-        "lane_alerts": [{**a, "ms": round(a["ms"])} for a in getattr(judge, "lane_alerts", [])],
+        "lane_alerts": [{**a, "ms": round(a["ms"]), **({"confirmed_ms": round(a["confirmed_ms"])} if "confirmed_ms" in a else {})}
+                        for a in getattr(judge, "lane_alerts", [])],
+        # 선반 물품 종류 검사 (fusion.shelf_kind_check, 후속 97) 가 등록한 자리 · 드러남으로 보고 판정하지 않은 것
+        "shelf_kinds": ({"registered_ms": None if judge.kinds.registered_ms is None else round(judge.kinds.registered_ms),
+                         "spots": [{"id": s.id, "expected": s.expected, "kind": s.kind, "wrong": s.wrong,
+                                    "box": [round(v, 1) for v in s.box], "inherited": s.inherited}
+                                   for s in judge.kinds.spots if s.expected is not None],
+                         "episodes": [[round(ep.start_ms), None if ep.end_ms is None else round(ep.end_ms)] for ep in judge.kinds.episodes],
+                         "reveals": [{"ms": round(r["ms"]), "expected": r["expected"], "seen": r["seen"]} for r in judge.kinds.reveals]}
+                        if getattr(judge, "kinds", None) is not None else None),
         "swaps": [{**s, "ms": round(s["ms"]), "found_ms": round(s["found_ms"]), "seen_ms": round(s.get("seen_ms", s["ms"]))}
                   for s in judge.swaps],
         "asks": [{**a, "ms": round(a["ms"]), "gone_ms": round(a["gone_ms"])} for a in judge.asks],

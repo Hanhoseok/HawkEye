@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 31
+VERSION = 32
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -77,7 +77,10 @@ VERSION = 31
 30: 센서 기록이 온 순간 그 개수를 먼저 센다 (fusion.sensor_instant, 후속 95). '손에 든 것을 봄' 줄에 센서가 센 것(+1 · −1)이 함께 그려지고,
     같은 종류를 카메라가 먼저 센 줄은 센서 기록이 온 때에 끝난다. 화면의 물건 개수는 그 줄의 count 를 더한다.
 31: 센서가 센 방문에 종류를 적는다 (한계 D-44 — 건넴 판정이 달라진다) · 센서 레인에 그 레인의 상품이 아닌 것이 놓였는지 본다
-    (fusion.lane_kind_check, 보기 데이터의 lane_alerts) · 센서 기록을 앞 기록의 개수와 이어 읽는다 (후속 96)."""
+    (fusion.lane_kind_check, 보기 데이터의 lane_alerts) · 센서 기록을 앞 기록의 개수와 이어 읽는다 (후속 96).
+32: 선반 카메라가 선반의 물건 전체의 종류를 읽어, 선반 앞에 사람이 있다가 없어질 때마다 자리에 안 맞는 종류가 서 있는지 본다
+    (fusion.shelf_kind_check, 후속 97). lane_alerts 에 what (wrong · restored) · pids (선반 앞에 있던 손님) · late (나간 뒤 확인) ·
+    confirmed_ms 칸이 생기고, 보기 데이터에 shelf_kinds (등록한 때 · 자리 · 사람이 가린 구간) 가 실린다. 걸린 손님은 확인 필요."""
 RUN_KEY = "current"
 
 
