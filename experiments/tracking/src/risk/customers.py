@@ -55,6 +55,10 @@
 건넨 것이 아니다 — 함께 선반 앞에 있던 두 사람 가운데 집은 사람을 잘못 정했던 것이다 (4차 C12: 장면으로 확인). 물건은 든 손님의
 것으로 옮기지만 '건넴'이라 부르지 않고, 결제도 따라가지 않고, 적혀 있던 손님에게 확인 필요도 붙이지 않는다.
 
+든 것을 보고 옮김 (Handover.direct + unseen, 후속 98): 적혀 있던 손님 손에서도 그 종류를 봤다 — 건넸을 수도 있다. 그러나 건넴은
+손에서 손으로 넘어가는 순간을 모든 카메라가 봐야 인정한다 (사용자 결정 2026-12-07). 그 순간을 못 봤으면 건넴이라 하지 않고,
+물건만 지금 든 손님의 것으로 옮긴다 (직접 집음과 똑같이 — 결제 · 확인 필요는 따라가지 않는다).
+
 물건마다 줄을 따로 두지는 않는다 — 집은 개수(선반 근거)는 그대로 두고, 건넴 기록을 시간순으로 다시 따라가 손님별 순변화를 낸다
 (CustomerBook.rebalance). 선반 근거가 나중에 고쳐져 건넨 손님에게 그 물건이 없게 되면 그 건넴은 무효(void)다.
 건넴이 없으면 모든 수가 예전과 같다.
@@ -142,6 +146,7 @@ KIND_NAMES = {
     "TAKE": "집음", "RETURN": "놓음", "MOVE": "자리 바뀜",
     "TOUCH": "만지기만", "LOOK": "구경", "UNVERIFIED": "확인 못 한 집기 동작", "HELD": "든 것을 봄", "SENSED": "센서가 셈",
     "GIVE": "건넴", "GET": "건네받음", "MINE": "직접 집음", "THEIRS": "다른 손님이 집음",
+    "HOLDS": "든 것을 보고 옮김", "HELD_BY": "다른 손님이 들어 옮김",
 }
 
 UNKNOWN_KIND = "?"
@@ -164,6 +169,9 @@ class Handover:
     direct: bool = False
     """건넨 것이 아니라 받은 손님이 **직접 집은 것** — giver 는 그 물건이 (선반 방문의 주인 정하기로) 적혀 있던 손님일 뿐이다.
     그 손님 손에서 그 종류를 본 적이 없으면 이렇게 본다. 개수는 똑같이 옮기고, 결제 · 확인 필요는 따라가지 않는다."""
+    unseen: bool = False
+    """direct 일 때만 뜻이 있다: giver 손에서도 그 종류를 봤다 (건넸을 수도 있다) — 넘기는 순간을 모든 카메라가 본 것이 아니라
+    건넴으로 안 치고 물건만 든 손님에게 옮겼다 (후속 98). 판정은 direct 와 같고 적는 말만 다르다."""
     void: bool = False
     """지금 장부로는 성립하지 않는다 (건넨 손님에게 그 물건이 없다 · 두 사람이 한 사람으로 합쳐졌다). rebalance 가 매번 다시 정한다."""
 
@@ -337,11 +345,11 @@ class Customer:
         """이 손님의 행동 목록 (시간순). 선반 방문마다 하나 + 선반 기록이 없는 집기 행동마다 하나 + 건넴 · 건네받음마다 하나."""
         acts = self.own_actions
         for h in self.gave:
-            acts.append(ShelfAction(person_id=self.person_id, kind="THEIRS" if h.direct else "GIVE", count=-1,
+            acts.append(ShelfAction(person_id=self.person_id, kind=("HELD_BY" if h.unseen else "THEIRS") if h.direct else "GIVE", count=-1,
                                     start_frame=h.frame, end_frame=h.frame, evidence="전체 카메라",
                                     detail=(f"{h.name} — 손님 {h.receiver} 손에서 봄" if h.direct else f"{h.name} → 손님 {h.receiver}")))
         for h in self.got:
-            acts.append(ShelfAction(person_id=self.person_id, kind="MINE" if h.direct else "GET", count=1,
+            acts.append(ShelfAction(person_id=self.person_id, kind=("HOLDS" if h.unseen else "MINE") if h.direct else "GET", count=1,
                                     start_frame=h.frame, end_frame=h.frame, evidence="전체 카메라",
                                     detail=(f"{h.name} — 손에 든 것을 봄 (손님 {h.giver} 에게 적혀 있던 것)" if h.direct
                                             else f"{h.name} ← 손님 {h.giver}")))
@@ -435,9 +443,13 @@ class Customer:
         sensed = [a.count for a in acts if a.kind == "SENSED"]
         if sensed:
             parts.append(f"센서가 셈 {sum(sensed):+d}개")
-        for direct, items, text in ((True, self.got, "직접 집음 {n}개 ({who} 에게 적혀 있던 것)"), (False, self.got, "건네받음 {n}개 ({who} 에게서)"),
-                                    (True, self.gave, "다른 손님이 집음 {n}개 ({who})"), (False, self.gave, "건넴 {n}개 ({who} 에게)")):
-            some = [h for h in items if h.direct == direct]
+        for kind, items, text in (("direct", self.got, "직접 집음 {n}개 ({who} 에게 적혀 있던 것)"),
+                                  ("unseen", self.got, "든 것을 보고 옮김 {n}개 ({who} 에게 적혀 있던 것)"),
+                                  ("given", self.got, "건네받음 {n}개 ({who} 에게서)"),
+                                  ("direct", self.gave, "다른 손님이 집음 {n}개 ({who})"),
+                                  ("unseen", self.gave, "다른 손님이 들어 옮김 {n}개 ({who})"),
+                                  ("given", self.gave, "건넴 {n}개 ({who} 에게)")):
+            some = [h for h in items if (("unseen" if h.unseen else "direct") if h.direct else "given") == kind]
             if some:
                 others = sorted({h.giver if items is self.got else h.receiver for h in some})
                 parts.append(text.format(n=len(some), who=", ".join(f"손님 {p}" for p in others)))

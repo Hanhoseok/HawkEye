@@ -425,10 +425,12 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
         "swaps": [{**s, "ms": round(s["ms"]), "found_ms": round(s["found_ms"]), "seen_ms": round(s.get("seen_ms", s["ms"]))}
                   for s in judge.swaps],
         "asks": [{**a, "ms": round(a["ms"]), "gone_ms": round(a["gone_ms"])} for a in judge.asks],
-        # 손님끼리 건넨 것 (fusion.handover, 후속 70) — 성립한 것만. hand_checks = 자기 것이 아닌 상품을 든 순간마다 따져 본 것
-        "handovers": [{"ms": round(h.ms), "giver": h.giver, "receiver": h.receiver, "name": h.name, "paid": h.paid, "direct": h.direct}
+        # 손님끼리 건넨 것 (fusion.handover) — 성립한 것만. 건넴 = 넘기는 순간을 모든 카메라가 본 것 (후속 98).
+        # pass_checks = 카메라마다 본 넘기는 순간 전부 (한 카메라만 본 것도), hand_checks = 자기 것이 아닌 상품을 든 순간마다 따져 본 것
+        "handovers": [{"ms": round(h.ms), "giver": h.giver, "receiver": h.receiver, "name": h.name, "paid": h.paid, "direct": h.direct, "unseen": h.unseen}
                       for h in sorted(risk.book.handovers, key=lambda h: h.ms) if not h.void],
         "hand_checks": [{**c, "ms": round(c["ms"])} for c in judge.hand_checks],
+        "pass_checks": [{**c, "start_ms": round(c["start_ms"]), "end_ms": round(c["end_ms"])} for c in getattr(judge, "pass_checks", [])],
         "confusion": {cam: [e.to_dict() for e in judge.watch[view].episodes]
                       for cam, view in (("angle1", "overview"), ("angle0", "detail"))},
         "shelf_events": result["shelf_events"],

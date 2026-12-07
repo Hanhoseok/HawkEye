@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 33
+VERSION = 34
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -82,7 +82,11 @@ VERSION = 33
     (fusion.shelf_kind_check, 후속 97). lane_alerts 에 what (wrong · restored) · pids (선반 앞에 있던 손님) · late (나간 뒤 확인) ·
     confirmed_ms 칸이 생기고, 보기 데이터에 shelf_kinds (등록한 때 · 자리 · 사람이 가린 구간) 가 실린다. 걸린 손님은 확인 필요.
 33: 다른 종류가 놓인 것은 탐지 기록만 남긴다 — 알림 · 확인 필요를 뺐다 (사용자 결정, 후속 97 덧붙임). 보기 데이터의 lane_alerts 가
-    kind_finds 로 바뀌고 late 칸이 없어졌다. 화면에는 '다른 종류 탐지' 줄로 보인다 (판정에는 안 씀)."""
+    kind_finds 로 바뀌고 late 칸이 없어졌다. 화면에는 '다른 종류 탐지' 줄로 보인다 (판정에는 안 씀).
+34: 건넴 = 손에서 손으로 넘어가는 순간을 매장 카메라 · 선반 카메라가 모두 본 것 (fusion/hand_pass.py, 후속 98 — 사용자 결정).
+    사람 상자가 닿은 것만으로는 건넴이 아니다. 보기 데이터에 pass_checks (카메라마다 본 넘기는 순간 — cam · start_ms · end_ms ·
+    giver · receiver · name · agreed · say) 가 생기고, hand_checks 의 say 에 '넘기는 순간을 못 봄'이 생긴다. 전에 건넴이던 것은
+    handovers 에 direct + unseen ('든 것을 보고 옮김' — 물건만 든 손님 것으로, 건넴 아님) 으로 남는다. 행동 종류 HOLDS · HELD_BY 가 생긴다."""
 RUN_KEY = "current"
 
 

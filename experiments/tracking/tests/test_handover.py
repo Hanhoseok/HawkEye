@@ -349,21 +349,97 @@ def found(judge, b) -> list:
     return [(h.giver, h.receiver, h.name, h.ms) for h in b.handovers]
 
 
-def test_item_seen_in_the_hand_of_someone_who_picked_nothing_was_handed_over():
+def passed(judge, cams=("overview", "detail"), giver=1, receiver=2, start=4500.0, end=5000.0, name="cantata") -> None:
+    """그 카메라들이 giver → receiver 로 넘기는 순간을 봤다 (PassWatch 가 낸 것을 그대로 넣는다). 선반 카메라의 사람은 같은 번호의
+    손님으로 이어져 있다."""
+    for cam in cams:
+        judge.passes[cam].events.append({"start_ms": start, "end_ms": end, "ms": end + 400.0, "giver": giver, "receiver": receiver,
+                                         "name": name, "reads": {name: 9}, "frames": 8})
+        if cam == "detail":
+            for pid in (giver, receiver):
+                judge.linker._history[pid] = [(0.0, 99999.0, pid)]
+
+
+def test_pass_seen_by_every_camera_is_a_hand_over():
+    # 후속 98 (사용자): 손에서 손으로 넘어가는 순간을 모든 카메라가 봤을 때만 건넴이다
+    judge, b = judge_with_pick()
+    passed(judge)
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+    assert b.customers[1].taken == 0 and b.customers[2].taken == 1 and not b.handovers[0].direct
+    assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [("overview", "건넴", True), ("detail", "건넴", True)]
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)]                      # 다시 따져도 같은 건넴 하나
+
+
+def test_pass_seen_by_one_camera_only_is_not_a_hand_over():
+    for cam in ("detail", "overview"):
+        judge, b = judge_with_pick()
+        passed(judge, cams=(cam,))
+        assert found(judge, b) == []
+        assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [(cam, "한 카메라만 봄", False)]
+
+
+def test_cameras_must_see_the_same_two_people_in_the_same_direction():
+    judge, b = judge_with_pick()
+    passed(judge, cams=("overview",))
+    passed(judge, cams=("detail",), giver=2, receiver=1)
+    assert found(judge, b) == []
+
+
+def test_cameras_must_see_it_at_about_the_same_time():
+    judge, b = judge_with_pick()
+    passed(judge, cams=("overview",))
+    passed(judge, cams=("detail",), start=7000.0, end=7500.0)                  # 2초 뒤 — 같은 넘김이 아니다
+    assert found(judge, b) == []
+    judge, b = judge_with_pick()
+    passed(judge, cams=("overview",))
+    passed(judge, cams=("detail",), start=5600.0, end=6100.0)                  # 0.6초 뒤 (event_tolerance_seconds 안)
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+
+
+def test_shelf_camera_person_not_tied_to_a_customer_cannot_agree():
+    judge, b = judge_with_pick()
+    passed(judge)
+    judge.linker._history.clear()                                              # 선반 카메라의 그 사람이 어느 손님인지 모른다
+    assert found(judge, b) == []
+
+
+def test_item_in_another_hand_without_a_pass_is_not_a_hand_over():
+    # 전 (후속 70): 집은 것이 없는 손님이 든 것을 봤고 두 사람의 상자가 닿았으면 건넴이었다 — 나란히 서서 각자 집어도 걸렸다 (5차 C13).
+    # 넘기는 순간을 본 것이 아니라 건넴으로 안 친다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라간다)
     judge, b = judge_with_pick()
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert found(judge, b) == [(1, 2, "cantata", 5000.0)]
-    assert b.customers[1].taken == 0 and b.customers[2].taken == 1
-    assert [(c["say"], c["giver"]) for c in judge.hand_checks] == [("건넴", 1)] and not b.handovers[0].direct
-    assert found(judge, b) == [(1, 2, "cantata", 5000.0)]                      # 다시 따져도 같은 건넴 하나
+    h = b.handovers[0]
+    assert h.direct and h.unseen and not h.paid
+    assert [(c["say"], c["giver"]) for c in judge.hand_checks] == [("넘기는 순간을 못 봄", 1)]
+    a, c = b.customers[1], b.customers[2]
+    assert (a.taken, c.taken) == (0, 1)                                        # 물건은 든 손님의 것
+    assert [x.kind for x in a.actions] == ["TAKE", "HELD_BY"] and [x.kind for x in c.actions] == ["HOLDS"]
+    assert a.count_detail() == "집음 1개, 다른 손님이 들어 옮김 1개 (손님 2)"
+    assert c.count_detail() == "든 것을 보고 옮김 1개 (손님 1 에게 적혀 있던 것)"
+
+
+def test_item_moved_to_the_holder_without_a_pass_does_not_ask_the_first_customer_to_be_checked():
+    """건넴이 아니다 — 들고 나간 손님만 경보, 적혀 있던 손님에게 확인 필요는 안 붙는다 (전에는 붙었다 — 4차 T09)."""
+    judge, b = judge_with_pick()
+    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
+    found(judge, b)
+    assert not any(not h.direct for h in b.handovers)
+
+
+def test_pass_seen_by_every_camera_is_not_marked_unseen():
+    judge, b = judge_with_pick()
+    passed(judge)
+    found(judge, b)
+    assert [(h.direct, h.unseen) for h in b.handovers] == [(False, False)]
 
 
 def test_item_never_seen_in_the_givers_hand_was_picked_by_the_holder():
     # 4차 C12 (장면으로 확인): 두 사람이 함께 선반 앞에 있던 방문의 물건 2개가 한 손님에게 다 적혔다. 다른 손님은 자기 것을 직접 집어 들고 있었다.
-    # 적혀 있던 손님 손에서는 그 물건을 본 적이 없다 — 건넨 것이 아니라 집은 사람을 잘못 정했던 것이다
+    # 적혀 있던 손님 손에서는 그 물건을 본 적이 없다 — 건넨 것이 아니라 집은 사람을 잘못 정했던 것이다 (이것은 건넴이 아니라 그대로다)
     judge, b = judge_with_pick(giver_held=False)
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
-    assert found(judge, b) == [(1, 2, "cantata", 5000.0)] and b.handovers[0].direct
+    assert found(judge, b) == [(1, 2, "cantata", 5000.0)] and b.handovers[0].direct and not b.handovers[0].unseen
     assert [(c["say"], c["giver"], c["giver_frames"]) for c in judge.hand_checks] == [("직접 집음", 1, 0)]
     a, c = b.customers[1], b.customers[2]
     assert (a.taken, c.taken) == (0, 1)                                        # 개수는 든 손님에게 옮긴다
@@ -373,15 +449,15 @@ def test_item_never_seen_in_the_givers_hand_was_picked_by_the_holder():
     assert c.actions[0].describe() == "손님 2: 직접 집음 — cantata — 손에 든 것을 봄 (손님 1 에게 적혀 있던 것) (전체 카메라)"
 
 
-def test_one_stray_frame_in_the_givers_hand_is_enough_unless_more_are_asked():
+def test_one_stray_frame_in_the_givers_hand_is_not_called_a_direct_pick_unless_more_are_asked():
     judge, b = judge_with_pick(giver_held=False)
-    judge.holders.update(3000.0, A_ITEM, [A, B], REGION)                       # 1번 손에서 한 장면
+    judge.holders.update(3000.0, A_ITEM, [A, B], REGION)                       # 1번 손에서 한 장면 — 직접 집음이라 할 수 없다
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
-    assert found(judge, b) == [(1, 2, "cantata", 5000.0)] and not b.handovers[0].direct
+    assert len(found(judge, b)) == 1 and b.handovers[0].unseen and judge.hand_checks[0]["say"] == "넘기는 순간을 못 봄"
     judge, b = judge_with_pick(giver_held=False, handover_giver_frames=3)
     judge.holders.update(3000.0, A_ITEM, [A, B], REGION)
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
-    assert len(found(judge, b)) == 1 and b.handovers[0].direct
+    assert len(found(judge, b)) == 1 and b.handovers[0].direct and not b.handovers[0].unseen
 
 
 def test_holding_your_own_item_is_not_a_hand_over():
@@ -390,16 +466,16 @@ def test_holding_your_own_item_is_not_a_hand_over():
     assert found(judge, b) == [] and judge.hand_checks == []
 
 
-def test_no_hand_over_between_people_who_never_touched():
-    judge, b = judge_with_pick()
+def test_no_direct_pick_between_people_who_never_touched():
+    judge, b = judge_with_pick(giver_held=False)
     judge._touch.clear()
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert found(judge, b) == []
     assert judge.hand_checks[0]["say"] == "줄 사람 없음" and "닿지 않았음" in judge.hand_checks[0]["why"]
 
 
-def test_no_hand_over_when_both_hold_that_kind_at_once():
-    # 둘이 함께 들고 있으면 물건이 둘이다 — 받은 쪽의 방문을 놓친 것이지 건넨 것이 아니다
+def test_no_direct_pick_when_both_hold_that_kind_at_once():
+    # 둘이 함께 들고 있으면 물건이 둘이다 — 받은 쪽의 방문을 놓친 것이다
     judge, b = judge_with_pick(giver_held=False)
     hold(judge.holders, 5.0, 6.0, A_ITEM + B_ITEM, [A, B])
     assert found(judge, b) == []
@@ -412,28 +488,39 @@ def test_a_kind_nobody_picked_is_ignored():
     assert found(judge, b) == [] and judge.hand_checks[0]["say"] == "줄 사람 없음"
 
 
-def test_someone_with_their_own_item_is_not_a_receiver_unless_kinds_must_match():
-    judge, b = judge_with_pick()
+def test_someone_with_their_own_item_is_not_a_direct_pick_unless_kinds_must_match():
+    judge, b = judge_with_pick(giver_held=False)
     b.add_shelf_visit(visit(2, start=10, kinds=("donggwaru",)), 3000.0)        # 2번도 다른 종류를 집었다
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert found(judge, b) == []                                               # 든 상품이 다른 종류로 읽힌 것일 수 있다 (4차 C19)
-    judge, b = judge_with_pick(handover_own_any=False)
+    judge, b = judge_with_pick(giver_held=False, handover_own_any=False)
     b.add_shelf_visit(visit(2, start=10, kinds=("donggwaru",)), 3000.0)
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert found(judge, b) == [(1, 2, "cantata", 5000.0)]
 
 
+def test_someone_with_their_own_item_can_still_be_handed_another():
+    judge, b = judge_with_pick()
+    b.add_shelf_visit(visit(2, start=10, kinds=("donggwaru",)), 3000.0)        # 2번은 자기 것도 있다 — 넘기는 순간을 봤으면 건넴이다
+    passed(judge)
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)] and b.customers[2].taken == 2
+
+
 def test_waits_while_a_shelf_visit_that_could_explain_it_is_open():
     judge, b = judge_with_pick()
-    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
-    judge._open_visits = [(4000.0, "shelf")]                                   # 그 순간을 덮는 방문이 아직 안 끝났다
-    assert found(judge, b) == [] and judge.hand_checks[0]["say"] == "기다림"
+    passed(judge)
+    judge._open_visits = [(4000.0, "shelf")]                                   # 그 순간을 덮는 방문이 아직 안 끝났다 — 건넨 손님의 집음이 아직 없을 수 있다
+    assert found(judge, b) == [] and {c["say"] for c in judge.pass_checks} == {"기다림"}
     judge._open_visits = []
-    assert found(judge, b) == [(1, 2, "cantata", 5000.0)]
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+    judge, b = judge_with_pick(giver_held=False)
+    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
+    judge._open_visits = [(4000.0, "shelf")]
+    assert found(judge, b) == [] and judge.hand_checks[0]["say"] == "기다림"   # 직접 집음도 기다린다
 
 
-def test_hand_over_is_taken_back_when_the_receiver_turns_out_to_have_picked_it():
-    judge, b = judge_with_pick()
+def test_direct_pick_is_taken_back_when_the_holder_turns_out_to_have_picked_it():
+    judge, b = judge_with_pick(giver_held=False)
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert len(found(judge, b)) == 1
     b.add_shelf_visit(visit(2, start=20), 9500.0)                              # 늦게 들어온 방문 — 2번이 직접 집었다
@@ -441,7 +528,7 @@ def test_hand_over_is_taken_back_when_the_receiver_turns_out_to_have_picked_it()
     assert b.customers[1].taken == 1 and b.customers[2].taken == 1 and b.customers[2].got == []
 
 
-def test_item_picked_after_the_hold_cannot_have_been_handed_over():
+def test_pass_from_someone_who_has_nothing_is_not_a_hand_over():
     judge, risk = make_judge(handover=True)
     b = risk.book
     b.add_shelf_visit(visit(1, start=700), 30000.0)                            # 1번은 한참 뒤에 집었다
@@ -450,15 +537,21 @@ def test_item_picked_after_the_hold_cannot_have_been_handed_over():
         c.first_seen_ms, c.last_seen_ms = 1000.0, 40000.0
     judge._note_touch(5000.0, {1: A_BOX, 2: B_BOX})
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
+    passed(judge)
     assert found(judge, b) == []
+    assert {c["say"] for c in judge.pass_checks} == {"건넨 손님이 가진 것이 없음"}
+
+
+def test_pass_read_as_another_kind_moves_the_only_kind_the_giver_has():
+    judge, b = judge_with_pick(giver_kinds=("donggwaru",))
+    passed(judge)                                                              # 칸타타로 읽혔지만 1번이 가진 것은 동과루 하나뿐이다
+    assert found(judge, b) == [(1, 2, "donggwaru", 4500.0)]
 
 
 def test_handing_back_is_a_second_hand_over():
     judge, b = judge_with_pick()
-    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
-    for t in range(9000, 11000, 66):
-        judge._note_touch(float(t), {1: A_BOX, 2: B_BOX})
-    hold(judge.holders, 10.0, 11.0, A_ITEM, [A, B])                            # 4초 뒤 1번이 다시 들고 있다
+    passed(judge)
+    passed(judge, giver=2, receiver=1, start=9500.0, end=10000.0)              # 5초 뒤 도로 넘겼다
     for c in b.customers.values():
         c.last_seen_ms = 12000.0
     judge._hand_overs(frame_at(12000.0))
@@ -481,6 +574,7 @@ def test_hand_over_search_is_off_by_default_and_needs_the_holder_record():
     assert judge.handover_on is False                                          # 전체 카메라가 든 사람을 안 보면 찾을 수 없다
     judge, risk = make_judge(handover=True)
     assert judge.handover_on is True and risk.before_judge == judge._hand_overs
+    assert set(judge.passes) == {"overview", "detail"}                           # 카메라마다 넘기는 순간을 본다 (후속 98)
 
 
 def test_item_moved_after_the_holder_already_stood_at_the_counter_is_paid_in_dwell_mode():
