@@ -113,8 +113,8 @@ class DualJudge:
         if self.handover_on:
             risk.before_judge = self._hand_overs   # 이번 장면의 방문 · 결제를 장부에 넣은 뒤, 판정하기 전에
         self.passes = {"overview": PassWatch(), "detail": PassWatch()} if self.handover_on else {}
-        """카메라마다 '손에서 손으로 넘어가는 순간'을 본다 (src/fusion/hand_pass.py, 후속 98). 건넴은 **모든 카메라**가 같은 두 사람 ·
-        같은 방향의 넘김을 그 무렵에 봤을 때만 인정한다 (사용자 결정 2026-12-07)."""
+        """카메라마다 '손에서 손으로 넘어가는 순간'을 본다 (src/fusion/hand_pass.py, 후속 98). 건넴은 **선반 카메라**가 넘김을 봤을 때
+        인정한다 (사용자 결정 2026-12-08, 후속 100). 매장 카메라가 본 것은 기록만 한다 (pass_checks)."""
         self.shelf_image = shelf_image
         self.reach = None
         """전체 카메라 팔 뻗기 (손목이 화면의 선반 영역 안). 손목 기록만 있으면 되므로 기록 재실행에서도 같이 돈다."""
@@ -203,7 +203,8 @@ class DualJudge:
             w.reset()
         self.pass_checks: list[dict] = []
         """카메라가 본 넘기는 순간마다 (장면마다 새로 쓴다): cam · start_ms · end_ms · giver · receiver (손님 — 선반 카메라의 사람을
-        손님에게 못 이었으면 None) · name · frames (함께 닿은 장면 수) · agreed (다른 카메라도 같은 넘김을 봤나) · say."""
+        손님에게 못 이었으면 None) · name · frames (함께 닿은 장면 수) · agreed (다른 카메라도 같은 넘김을 봤나) · say
+        (건넴 · 기다림 · 건넨 손님이 가진 것이 없음 · 손님을 못 이음 · 매장 카메라만 봄)."""
         self._hand_key = None
         self.asks: list[dict] = []
         """전체 카메라에서 합쳐졌던 상자가 다시 생긴 순간마다 선반 카메라에 물은 것 (fusion.swap_ask_detail): ms · store(사라졌던 번호,
@@ -654,12 +655,14 @@ class DualJudge:
         return any(start_ms <= t <= end_ms for t in self._touch.get((min(a, b), max(a, b)), ()))
 
     def _passes(self, book) -> tuple[list[dict], list[dict]]:
-        """모든 카메라가 본 넘김 (건넴으로 인정할 것) 과, 카메라마다 본 넘김 전부 (보여 주려고).
+        """건넴으로 인정할 넘김 (선반 카메라가 본 것) 과, 카메라마다 본 넘김 전부 (보여 주려고).
 
         카메라 하나가 본 넘김 = 한 물건에서 '한 사람만 닿음 → 두 사람이 함께 닿음 → 다른 사람만 닿음' (PassWatch).
-        인정 = 매장 카메라와 선반 카메라가 **같은 두 손님 · 같은 방향**의 넘김을 서로 event_tolerance_seconds 안에 봤다.
-        한 카메라만 본 것은 건넴이 아니다 (사용자 결정 2026-12-07 — 넘기는 순간이 한 카메라에서 몸에 가리면 인정되지 않는다).
-        상품 상자를 한 번도 못 받은 카메라 (기록 없음) 는 판단한 것이 없다 — 그때도 인정되지 않는다."""
+        인정 = **선반 카메라가 넘김을 봤다** (사용자 결정 2026-12-08, 후속 100 — "전체 카메라 각도보다 선반 카메라에서 건넴이 더 잘
+        보인다"). 그 두 사람이 어느 손님인지 알아야 한다 (두 화면 짝 — 못 이으면 인정하지 않는다).
+        매장 카메라도 판단은 하지만 인정에는 안 쓴다: 같은 두 손님 · 같은 방향의 넘김을 event_tolerance_seconds 안에 봤으면 선반
+        카메라의 넘김과 같은 것으로 묶어 보여 주고 (agreed), 매장 카메라만 본 것은 건넴이 아니다.
+        (후속 98 · 99 에서는 두 카메라가 모두 봐야 인정했다 — 3 · 4 · 5차 자리에서는 매장 카메라가 가려 한 번도 인정되지 않았다.)"""
         tol = self.config.event_tolerance_seconds * 1000.0
         seen: dict[str, list[dict]] = {}
         for cam, watch in self.passes.items():
@@ -671,28 +674,31 @@ class DualJudge:
                 giver, receiver = [book.resolve(p) if p is not None else None for p in who]
                 seen.setdefault(cam, []).append({"cam": cam, "start_ms": e["start_ms"], "end_ms": e["end_ms"], "giver": giver,
                                                  "receiver": receiver, "name": e["name"], "reads": e["reads"],
-                                                 "frames": e["frames"], "agreed": False, "say": "한 카메라만 봄"})
-        agreed = []
-        for a in seen.get("overview", []):
-            for d in seen.get("detail", []):
-                if (a["giver"] is None or a["receiver"] is None or a["giver"] == a["receiver"] or d["agreed"]
-                        or (a["giver"], a["receiver"]) != (d["giver"], d["receiver"])
-                        or max(a["start_ms"], d["start_ms"]) - min(a["end_ms"], d["end_ms"]) > tol):
-                    continue
-                a["agreed"] = d["agreed"] = True
-                a["say"] = d["say"] = "모든 카메라가 봄"
-                reads = Counter(a["reads"]) + Counter(d["reads"])
-                agreed.append({"ms": min(a["start_ms"], d["start_ms"]), "giver": a["giver"], "receiver": a["receiver"],
-                               "reads": reads, "rows": (a, d)})
-                break
+                                                 "frames": e["frames"], "agreed": False,
+                                                 "say": "매장 카메라만 봄" if cam == "overview" else "선반 카메라가 봄"})
+        accepted = []
+        for d in seen.get("detail", []):
+            if d["giver"] is None or d["receiver"] is None or d["giver"] == d["receiver"]:
+                d["say"] = "손님을 못 이음"   # 선반 카메라의 그 두 사람이 어느 손님인지 모른다
+                continue
+            rows, reads = [d], Counter(d["reads"])
+            for a in seen.get("overview", []):
+                if (not a["agreed"] and (a["giver"], a["receiver"]) == (d["giver"], d["receiver"])
+                        and max(a["start_ms"], d["start_ms"]) - min(a["end_ms"], d["end_ms"]) <= tol):
+                    a["agreed"] = d["agreed"] = True
+                    a["say"] = d["say"]
+                    rows.append(a)
+                    reads += Counter(a["reads"])
+                    break
+            accepted.append({"ms": d["start_ms"], "giver": d["giver"], "receiver": d["receiver"], "reads": reads, "rows": rows})
         rows = sorted((r for rs in seen.values() for r in rs), key=lambda r: r["start_ms"])
-        return sorted(agreed, key=lambda p: p["ms"]), rows
+        return sorted(accepted, key=lambda p: p["ms"]), rows
 
     def _hand_overs(self, frame: Frame) -> None:
         """손님끼리 건넨 것을 찾아 손님 장부의 건넴 기록을 맞춘다 (fusion.handover — 규칙은 설정의 설명).
 
-        건넴 = 모든 카메라가 본 '손에서 손으로 넘어가는 순간' (_passes, 후속 98). 그때 건넨 손님이 가진 물건 하나가 받은 손님에게 간다.
-        넘기는 순간을 모든 카메라가 본 것이 아니면 건넴이 아니다. 그래도 **물건은 든 손님의 것으로 센다** (Handover.direct —
+        건넴 = 선반 카메라가 본 '손에서 손으로 넘어가는 순간' (_passes, 후속 98 · 100). 그때 건넨 손님이 가진 물건 하나가 받은 손님에게 간다.
+        넘기는 순간을 선반 카메라가 못 봤으면 건넴이 아니다. 그래도 **물건은 든 손님의 것으로 센다** (Handover.direct —
         결제 · 확인 필요는 따라가지 않는다): 집은 것이 없는 손님이 든 것을 봤고 그것이 적혀 있던 손님이 한 명으로 정해지면 옮긴다.
         적혀 있던 손님 손에서 본 적이 없으면 '직접 집음', 본 적이 있으면 (전에 '건넴'이라 하던 것 — 건넸을 수도 있다)
         '든 것을 보고 옮김' (Handover.unseen) 이라 적는다.
@@ -723,10 +729,10 @@ class DualJudge:
                     out[name] = out.get(name, 0) + 1
             return {k: n for k, n in out.items() if n > 0}
 
-        agreed, self.pass_checks = self._passes(book)
-        steps = [(p["ms"], 0, p) for p in agreed] + [(start, 1, (start, end, pid, name)) for start, end, pid, name in self.holders.holds()]
+        accepted, self.pass_checks = self._passes(book)
+        steps = [(p["ms"], 0, p) for p in accepted] + [(start, 1, (start, end, pid, name)) for start, end, pid, name in self.holders.holds()]
         for ms, kind, what in sorted(steps, key=lambda x: x[:2]):
-            if kind == 0:   # 모든 카메라가 본 넘김
+            if kind == 0:   # 선반 카메라가 본 넘김
                 theirs = have(what["giver"], axis.to_frame(ms))
                 read = [n for n, _ in what["reads"].most_common()]
                 name = next((n for n in read if theirs.get(n)), None)
@@ -774,10 +780,14 @@ class DualJudge:
                 seen = {q: self.holders.last_seen(q, name, start) for q in cands}
                 best = sorted((t, q) for q, t in seen.items() if t is not None)
                 cands = [best[-1][1]] if best and (len(best) == 1 or best[-1][0] > best[-2][0]) else cands
-            if len(cands) == 1:
+            if len(cands) == 1 and any(p["giver"] == cands[0] and p["receiver"] == pid and start < p["ms"] <= start + near for p in accepted):
+                # 매장 카메라가 받은 손님 손에서 먼저 봤고, 곧이어 선반 카메라가 그 두 손님의 넘김을 봤다 — 같은 일이다.
+                # 여기서 옮기면 넘김 때 건넨 손님에게 물건이 없어 건넴이 안 된다 (3차 N09: 든 것 7.9초, 넘김 8.8초)
+                row["giver"], row["say"] = cands[0], "넘기는 순간을 봄"
+            elif len(cands) == 1:
                 # 물건은 든 손님의 것으로 센다 (건넴이 아니다 — 결제 · 확인 필요는 따라가지 않는다).
                 # 적혀 있던 손님 손에서 그 종류를 본 적이 없으면 든 손님이 직접 집었고 주인을 잘못 정했던 것이다 (4차 C12).
-                # 본 적이 있으면 건넸을 수도 있지만, 넘기는 순간을 모든 카메라가 본 것이 아니라 건넴으로 안 친다 (후속 98)
+                # 본 적이 있으면 건넸을 수도 있지만, 넘기는 순간을 선반 카메라가 본 것이 아니라 건넴으로 안 친다 (후속 98 · 100)
                 seen = self.holders.count(cands[0], name, 0.0, start - 0.1)
                 row["giver"], row["giver_frames"] = cands[0], seen
                 row["say"] = "직접 집음" if seen < self.config.handover_giver_frames else "넘기는 순간을 못 봄"

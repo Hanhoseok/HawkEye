@@ -260,24 +260,34 @@ def test_take_lens_separates_a_corrected_owner_from_a_hand_over():
     assert row["segs"][0]["tone"] == "take" and "+1개" not in row["segs"][0]["tip"] and "손님 2 에게 적혀 있던 것" in row["segs"][0]["tip"]
 
 
-def test_take_lens_shows_a_pass_seen_by_one_camera_only_and_says_it_is_not_a_hand_over():
-    """후속 98: 건넴은 넘기는 순간을 모든 카메라가 봐야 한다 — 한 카메라만 본 것은 정보 줄로 보여 준다."""
-    passes = [{"cam": "detail", "start_ms": 8500, "end_ms": 9300, "giver": 1, "receiver": 2, "name": "applecider", "reads": {"applecider": 20},
-               "frames": 12, "agreed": False, "say": "한 카메라만 봄"}]
+def test_take_lens_shows_a_pass_seen_by_the_store_camera_only_and_says_it_is_not_a_hand_over():
+    """후속 100: 건넴은 선반 카메라가 넘기는 순간을 봐야 한다 — 매장 카메라만 본 것은 정보 줄로 보여 준다."""
+    passes = [{"cam": "overview", "start_ms": 8100, "end_ms": 9500, "giver": 1, "receiver": 2, "name": "donggwaru", "reads": {"donggwaru": 20},
+               "frames": 21, "agreed": False, "say": "매장 카메라만 봄"}]
     take = analyze(make(pass_checks=passes), result())["lenses"]["take"]
-    text = "넘기는 순간: 선반 카메라가 봄 8.5 ~ 9.3초 손님 1 → 손님 아님 #2 (applecider) — 매장 카메라는 못 봄 → 건넴으로 안 침 (모든 카메라가 봐야 함)"
+    text = "넘기는 순간: 매장 카메라가 봄 8.1 ~ 9.5초 손님 1 → 손님 아님 #2 (donggwaru) — 선반 카메라는 못 봄 → 건넴으로 안 침 (선반 카메라가 봐야 함)"
     assert any(f["text"] == text and f["level"] == "info" for f in take["facts"])
     assert any(r["text"] == text for r in take["log"])
     assert not any(t["text"].startswith("손님끼리 건넨 것") for t in take["facts"])
-    agreed = [{**passes[0], "agreed": True, "say": "건넴"}, {**passes[0], "cam": "overview", "agreed": True, "say": "건넴"}]
-    assert not any("넘기는 순간" in f["text"] for f in analyze(make(pass_checks=agreed), result())["lenses"]["take"]["facts"])
-    unknown = [{**passes[0], "cam": "overview", "giver": None}]
-    assert any("매장 카메라가 봄 8.5 ~ 9.3초 손님 모름 → " in f["text"] and "선반 카메라는 못 봄" in f["text"]
-               for f in analyze(make(pass_checks=unknown), result())["lenses"]["take"]["facts"])
+    lost = [{**passes[0], "cam": "detail", "giver": None, "say": "손님을 못 이음"}]
+    assert any("선반 카메라가 봄 8.1 ~ 9.5초 손님 모름 → " in f["text"] and "어느 손님인지 못 이어 건넴으로 안 침" in f["text"]
+               for f in analyze(make(pass_checks=lost), result())["lenses"]["take"]["facts"])
+
+
+def test_take_lens_says_which_cameras_saw_the_hand_over():
+    hand = [{"ms": 8500, "giver": 1, "receiver": 2, "name": "applecider", "paid": False}]
+    seen = {"cam": "detail", "start_ms": 8500, "end_ms": 9300, "giver": 1, "receiver": 2, "name": "applecider", "reads": {"applecider": 20},
+            "frames": 12, "agreed": False, "say": "건넴"}
+    facts = [f["text"] for f in analyze(make(handovers=hand, pass_checks=[seen]), result())["lenses"]["take"]["facts"]]
+    assert any(t.startswith("손님끼리 건넨 것 1번") and "넘어가는 순간을 선반 카메라가 봄 (매장 카메라는 못 봄)" in t for t in facts)
+    assert not any(t.startswith("넘기는 순간") for t in facts)                    # 건넴이 된 넘김은 따로 줄을 안 낸다
+    both = [{**seen, "agreed": True}, {**seen, "cam": "overview", "agreed": True}]
+    facts = [f["text"] for f in analyze(make(handovers=hand, pass_checks=both), result())["lenses"]["take"]["facts"]]
+    assert any("선반 카메라가 봄 (매장 카메라도 본 것 1번)" in t for t in facts)
 
 
 def test_take_lens_says_an_item_moved_to_its_holder_without_a_seen_pass_is_not_a_hand_over():
-    """후속 98: 넘기는 순간을 모든 카메라가 본 것이 아니면 건넴이 아니다 — 물건만 든 손님의 것으로 옮긴다 (direct + unseen)."""
+    """후속 98 · 100: 넘기는 순간을 선반 카메라가 본 것이 아니면 건넴이 아니다 — 물건만 든 손님의 것으로 옮긴다 (direct + unseen)."""
     hand = [{"ms": 10200, "giver": 1, "receiver": 2, "name": "applecider", "paid": False, "direct": True, "unseen": True}]
     acts = [{"pid": 2, "kind": "HOLDS", "name": "든 것을 보고 옮김", "count": 1, "evidence": "전체 카메라",
              "detail": "applecider — 손에 든 것을 봄 (손님 1 에게 적혀 있던 것)", "start": 10200, "end": 10200, "text": "손님 2: 든 것을 보고 옮김"}]

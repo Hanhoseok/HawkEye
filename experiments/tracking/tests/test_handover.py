@@ -448,52 +448,72 @@ def passed(judge, cams=("overview", "detail"), giver=1, receiver=2, start=4500.0
                 judge.linker._history[pid] = [(0.0, 99999.0, pid)]
 
 
-def test_pass_seen_by_every_camera_is_a_hand_over():
-    # 후속 98 (사용자): 손에서 손으로 넘어가는 순간을 모든 카메라가 봤을 때만 건넴이다
+def test_pass_seen_by_the_shelf_camera_is_a_hand_over():
+    # 후속 100 (사용자 2026-12-08): 선반 카메라가 손에서 손으로 넘어가는 순간을 봤으면 건넴이다 — 매장 카메라는 못 봐도 된다
+    # (후속 98 · 99 에서는 두 카메라가 모두 봐야 했다 — 매장 카메라가 가려 실제 영상에서 한 번도 인정되지 않았다)
     judge, b = judge_with_pick()
-    passed(judge)
+    passed(judge, cams=("detail",))
     assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
     assert b.customers[1].taken == 0 and b.customers[2].taken == 1 and not b.handovers[0].direct
-    assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [("overview", "건넴", True), ("detail", "건넴", True)]
+    assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [("detail", "건넴", False)]
     assert found(judge, b) == [(1, 2, "cantata", 4500.0)]                      # 다시 따져도 같은 건넴 하나
 
 
-def test_pass_seen_by_one_camera_only_is_not_a_hand_over():
-    for cam in ("detail", "overview"):
-        judge, b = judge_with_pick()
-        passed(judge, cams=(cam,))
-        assert found(judge, b) == []
-        assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [(cam, "한 카메라만 봄", False)]
-
-
-def test_cameras_must_see_the_same_two_people_in_the_same_direction():
+def test_pass_seen_by_both_cameras_is_one_hand_over():
     judge, b = judge_with_pick()
-    passed(judge, cams=("overview",))
-    passed(judge, cams=("detail",), giver=2, receiver=1)
-    assert found(judge, b) == []
-
-
-def test_cameras_must_see_it_at_about_the_same_time():
-    judge, b = judge_with_pick()
-    passed(judge, cams=("overview",))
-    passed(judge, cams=("detail",), start=7000.0, end=7500.0)                  # 2초 뒤 — 같은 넘김이 아니다
-    assert found(judge, b) == []
-    judge, b = judge_with_pick()
-    passed(judge, cams=("overview",))
-    passed(judge, cams=("detail",), start=5600.0, end=6100.0)                  # 0.6초 뒤 (event_tolerance_seconds 안)
+    passed(judge)
     assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+    assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [("overview", "건넴", True), ("detail", "건넴", True)]
 
 
-def test_shelf_camera_person_not_tied_to_a_customer_cannot_agree():
+def test_pass_seen_by_the_store_camera_only_is_not_a_hand_over():
+    judge, b = judge_with_pick()
+    passed(judge, cams=("overview",))
+    assert found(judge, b) == []
+    assert [(c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks] == [("overview", "매장 카메라만 봄", False)]
+
+
+def test_store_camera_pass_is_tied_to_the_shelf_camera_pass_only_for_the_same_people_direction_and_time():
+    # 매장 카메라가 본 것은 인정에 안 쓴다 — 같은 넘김인지 (agreed) 만 적는다. 선반 카메라가 본 넘김은 그대로 건넴이다
+    for other in ({"giver": 2, "receiver": 1}, {"start": 7000.0, "end": 7500.0}):
+        judge, b = judge_with_pick()
+        passed(judge, cams=("detail",))
+        passed(judge, cams=("overview",), **other)
+        assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+        assert sorted((c["cam"], c["say"], c["agreed"]) for c in judge.pass_checks) == [("detail", "건넴", False),
+                                                                                         ("overview", "매장 카메라만 봄", False)]
+    judge, b = judge_with_pick()
+    passed(judge, cams=("detail",))
+    passed(judge, cams=("overview",), start=5600.0, end=6100.0)                # 0.6초 뒤 (event_tolerance_seconds 안) — 같은 넘김
+    assert found(judge, b) == [(1, 2, "cantata", 4500.0)]
+    assert all(c["agreed"] and c["say"] == "건넴" for c in judge.pass_checks)
+
+
+def test_shelf_camera_person_not_tied_to_a_customer_is_not_a_hand_over():
     judge, b = judge_with_pick()
     passed(judge)
     judge.linker._history.clear()                                              # 선반 카메라의 그 사람이 어느 손님인지 모른다
     assert found(judge, b) == []
+    assert sorted((c["cam"], c["say"]) for c in judge.pass_checks) == [("detail", "손님을 못 이음"), ("overview", "매장 카메라만 봄")]
+
+
+def test_item_seen_in_the_receivers_hand_just_before_the_pass_is_the_same_hand_over():
+    # 3차 N09: 매장 카메라가 받은 손님 손에서 먼저 봤고 (7.9초) 선반 카메라가 넘김을 그 뒤에 봤다 (8.8초).
+    # 든 것을 보고 먼저 옮기면 넘김 때 건넨 손님에게 물건이 없어 건넴이 안 된다 — 곧이어 본 넘김이면 넘김에 맡긴다
+    judge, b = judge_with_pick()
+    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
+    passed(judge, cams=("detail",), start=5800.0, end=6300.0)
+    assert found(judge, b) == [(1, 2, "cantata", 5800.0)] and not b.handovers[0].direct
+    assert [(c["say"], c["giver"]) for c in judge.hand_checks] == [("넘기는 순간을 봄", 1)]
+    judge, b = judge_with_pick()
+    hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
+    passed(judge, cams=("detail",), start=7600.0, end=8100.0)                  # 2초 넘게 뒤 — 따로 일어난 일이다
+    assert found(judge, b)[0] == (1, 2, "cantata", 5000.0) and b.handovers[0].direct
 
 
 def test_item_in_another_hand_without_a_pass_is_not_a_hand_over():
     # 전 (후속 70): 집은 것이 없는 손님이 든 것을 봤고 두 사람의 상자가 닿았으면 건넴이었다 — 나란히 서서 각자 집어도 걸렸다 (5차 C13).
-    # 넘기는 순간을 본 것이 아니라 건넴으로 안 친다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라간다)
+    # 넘기는 순간을 선반 카메라가 본 것이 아니라 건넴으로 안 친다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라간다)
     judge, b = judge_with_pick()
     hold(judge.holders, 5.0, 6.0, B_ITEM, [A, B])
     assert found(judge, b) == [(1, 2, "cantata", 5000.0)]

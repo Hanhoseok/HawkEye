@@ -444,36 +444,38 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
         facts.append({"level": "info", "text": "선반에서 일어난 행동이 하나도 잡히지 않음"})
     handovers = data.get("handovers") or []
     given = [h for h in handovers if not h.get("direct")]
+    both = sum(1 for c in data.get("pass_checks") or [] if c.get("say") == "건넴" and c.get("cam") == "overview")
     if given:
         # 손님끼리 건넨 것 (fusion.handover) — 물건은 든 사람의 것으로 세고, 결제 안 된 채 나가면 든 사람이 경보 · 건넨 사람은 확인 필요
         parts = [f"{h['ms'] / 1000:.1f}초 {_who(h['giver'], customers)} → {_who(h['receiver'], customers)} ({h['name']}"
                  + (", 결제된 물건" if h["paid"] else "") + ")" for h in given[:6]]
         facts.append({"level": "warn", "ms": given[0]["ms"],
                       "text": f"손님끼리 건넨 것 {len(given)}번: " + ", ".join(parts) + (" …" if len(given) > 6 else "")
-                              + " — 손에서 손으로 넘어가는 순간을 매장 카메라 · 선반 카메라가 모두 봄. 물건은 지금 든 손님의 것으로 셈"})
-    # 카메라마다 본 넘기는 순간 (fusion/hand_pass.py, 후속 98) — 모든 카메라가 봐야 건넴이다. 한 카메라만 본 것도 보여 준다
+                              + " — 손에서 손으로 넘어가는 순간을 선반 카메라가 봄"
+                              + (f" (매장 카메라도 본 것 {both}번)" if both else " (매장 카메라는 못 봄)")
+                              + ". 물건은 지금 든 손님의 것으로 셈"})
+    # 카메라마다 본 넘기는 순간 (fusion/hand_pass.py, 후속 98 · 100) — 선반 카메라가 봐야 건넴이다. 건넴이 안 된 것도 보여 준다
     cams = {"overview": "매장 카메라", "detail": "선반 카메라"}
     for c in data.get("pass_checks") or []:
         if c.get("say") == "건넴":
             continue
         who = (f"{_who(c['giver'], customers) if c.get('giver') is not None else '손님 모름'} → "
                f"{_who(c['receiver'], customers) if c.get('receiver') is not None else '손님 모름'}")
-        other = next(v for k, v in cams.items() if k != c["cam"])
-        why = {"한 카메라만 봄": f"{other}는 못 봄 → 건넴으로 안 침 (모든 카메라가 봐야 함)",
-               "모든 카메라가 봄": "모든 카메라가 봄",
-               "기다림": "모든 카메라가 봄 — 선반 방문이 끝나기를 기다림",
-               "건넨 손님이 가진 것이 없음": "모든 카메라가 봄 — 건넨 손님이 가진 물건이 없어 건넴으로 안 침"}.get(c.get("say"), c.get("say") or "")
+        why = {"매장 카메라만 봄": "선반 카메라는 못 봄 → 건넴으로 안 침 (선반 카메라가 봐야 함)",
+               "손님을 못 이음": "두 사람이 어느 손님인지 못 이어 건넴으로 안 침",
+               "기다림": "선반 방문이 끝나기를 기다림",
+               "건넨 손님이 가진 것이 없음": "건넨 손님이 가진 물건이 없어 건넴으로 안 침"}.get(c.get("say"), c.get("say") or "")
         text = (f"넘기는 순간: {cams[c['cam']]}가 봄 {c['start_ms'] / 1000:.1f} ~ {c['end_ms'] / 1000:.1f}초 {who} ({c['name']}) — {why}")
         facts.append({"level": "info", "ms": c["start_ms"], "text": text})
         log.append({"ms": c["start_ms"], "level": "info", "text": text})
     unseen = [h for h in handovers if h.get("direct") and h.get("unseen")]
     if unseen:
-        # 건넴이 아니다 — 넘기는 순간을 모든 카메라가 본 것이 아니다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라감)
+        # 건넴이 아니다 — 넘기는 순간을 선반 카메라가 본 것이 아니다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라감)
         parts = [f"{h['ms'] / 1000:.1f}초 {h['name']} 을 {_who(h['receiver'], customers)} 이 든 것을 봄 ({_who(h['giver'], customers)} 에게 적혀 있었음)"
                  for h in unseen[:6]]
         facts.append({"level": "info", "ms": unseen[0]["ms"],
                       "text": f"든 것을 보고 옮긴 것 {len(unseen)}번: " + ", ".join(parts) + (" …" if len(unseen) > 6 else "")
-                              + " — 넘기는 순간을 모든 카메라가 본 것이 아니라 건넴으로 안 침. 물건만 지금 든 손님의 것으로 셈"})
+                              + " — 넘기는 순간을 선반 카메라가 본 것이 아니라 건넴으로 안 침. 물건만 지금 든 손님의 것으로 셈"})
     direct = [h for h in handovers if h.get("direct") and not h.get("unseen")]
     if direct:
         # 건넨 것이 아니다 — 한 손님에게 적혀 있던 물건이 다른 손님 손에서 보였고, 적혀 있던 손님 손에서는 본 적이 없다

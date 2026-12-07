@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 35
+VERSION = 36
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -88,7 +88,9 @@ VERSION = 35
     giver · receiver · name · agreed · say) 가 생기고, hand_checks 의 say 에 '넘기는 순간을 못 봄'이 생긴다. 전에 건넴이던 것은
     handovers 에 direct + unseen ('든 것을 보고 옮김' — 물건만 든 손님 것으로, 건넴 아님) 으로 남는다. 행동 종류 HOLDS · HELD_BY 가 생긴다.
 35: 건넴으로 이어진 손님 (건넨 손님 + 받은 손님) 은 결제와 견줄 때 하나로 본다 — 묶음의 물건 합 ↔ 결제 합 (후속 99, 사용자 결정).
-    판정 사유에 '건넴으로 묶어 견줌 (손님 1 · 손님 2: 물건 N / 결제 M)' 이 붙는다. 건넴이 인정된 짝에서만 달라진다."""
+    판정 사유에 '건넴으로 묶어 견줌 (손님 1 · 손님 2: 물건 N / 결제 M)' 이 붙는다. 건넴이 인정된 짝에서만 달라진다.
+36: 건넴은 선반 카메라가 넘기는 순간을 봤으면 인정한다 (후속 100, 사용자 결정 — 매장 카메라는 못 봐도 된다). pass_checks 의 say 가
+    '건넴 · 기다림 · 건넨 손님이 가진 것이 없음 · 손님을 못 이음 · 매장 카메라만 봄'으로 바뀐다. 3 · 4 · 5차 N09 · T09 의 건넴이 생긴다."""
 RUN_KEY = "current"
 
 
