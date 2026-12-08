@@ -378,7 +378,8 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
              "end": h.get("end", ""), "cam": h.get("cam", ""),
              # 센서 기록이 온 순간 먼저 센 줄 (cam = "sensor", fusion.sensor_instant): count = +1 꺼냄 · −1 되돌림, how = 주인 근거.
              # by = "sensor" 는 카메라 줄을 센서가 대신 세게 된 것 (until = 센서 기록이 온 때, 또는 처음부터 안 셈)
-             # sure = 꺼낸 순간에 주인을 확실히 정했다 — 방문 끝에 다시 정하지 않는다 (후속 103)
+             # sure = 그 순간에 사람을 확실히 정했다 — 꺼냄은 방문 끝에 주인을 다시 정하지 않고 (후속 103), 되돌림은 방문의 주인이
+             # 따로 있어도 그 손님의 몫에 적는다 (후속 104)
              "count": h.get("count", 1), "how": h.get("how", ""), "by": h.get("by", ""),
              "sure": bool(h.get("sure"))} for h in result.get("held", [])]
     visits = [{"pid": v["person_id"], "start": round(v["start_ms"] + offset), "end": round(v["end_ms"] + offset),

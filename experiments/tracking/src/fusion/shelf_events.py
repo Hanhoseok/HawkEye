@@ -106,6 +106,8 @@ def visit_kinds(visit: ShelfVisit) -> tuple[Counter, Counter]:
 
 FIRST_HELD = "전체 카메라에서 먼저 든 사람"
 LOCKED = "꺼낸 순간에 정한 주인"
+PUT_AT = "놓은 순간에 정한 손님"
+"""센서의 되돌림 기록이 온 순간 누가 놓았는지 정해 둔 것 — 그 놓음은 그 손님의 몫에 적었다 (후속 104, DualJudge._put_owners)."""
 """센서 기록이 온 순간 주인을 확실히 정해 둔 물건 — 방문 끝에 다시 정하지 않았다 (후속 103, DualJudge._sensed_owner)."""
 
 
@@ -139,6 +141,9 @@ class ShelfEventFuser:
         self.locked = None
         """센서 기록들 → 그 기록의 꺼냄 가운데 **꺼낸 순간에 주인을 확실히 정해 둔 것** [(종류, 손님, 센서 시각 ms), …]
         (DualJudge._locked 를 넣는다, fusion.sensor_instant). 있으면 그 물건의 주인은 방문 끝에 다시 정하지 않는다 (후속 103)."""
+        self.put_by = None
+        """센서 기록들 → 그 기록의 되돌림 가운데 **그 순간 누가 놓았는지 정해 둔 것** [(종류, 손님, 확실한가), …]
+        (DualJudge._put_owners 를 넣는다, fusion.sensor_instant). 있으면 그 놓음은 그 손님의 몫에 적는다 (후속 104, _puts)."""
         self.linker = linker
         self.detail_axis = detail_axis
         self.overview_axis = overview_axis
@@ -339,6 +344,8 @@ class ShelfEventFuser:
         # 꺼낸 순간에 주인을 확실히 정해 둔 물건 (후속 103) — 그 물건은 아래에서 주인을 다시 정하지 않는다
         locks = self._locks(sensor, by_kind) if covered else []
         sure = {p for _, p in locks}
+        own = owner
+        """방문이 제 근거(손-칸 접촉 · 선반 앞 한 명 …)로 정한 주인 — 아래에서 꺼낸 물건의 주인을 따라 정한 것은 안 든다 (놓은 사람을 정할 때 쓴다)."""
         if owner is None and asked and (locks or self.holders is not None):
             # 주인을 못 정했는데 어느 종류가 줄었는지 안다 — 그 종류를 먼저 든 사람이 꺼낸 사람
             names = by_kind if covered else dict(cam_removed)
@@ -379,12 +386,28 @@ class ShelfEventFuser:
                       detail=detail + extra)
         if merged is not None:
             out = replace(out, removed_kinds=merged[0], added_kinds=merged[1])
-        if held:
-            out, how = self._share(out, held, how, start_ms, end_ms, kept, sure, len(locks) == len(held))
+        # 놓은 것 가운데 그 순간 정한 손님의 몫에 따로 적을 것 (후속 104) — 방문의 주인 것은 뺀다 (어차피 그 사람 몫이다)
+        puts = {p: names for p, names in (self._puts(sensor, own, out.added_kinds) if covered else {}).items() if p != owner}
+        if puts and not held:
+            every = [(name, owner) for name in sorted(by_kind) for _ in range(by_kind[name])]   # 꺼낸 것은 그대로 (주인, 또는 모름)
+            if owner is not None:
+                held, kept = every, owner
+            elif not every and len(puts) == 1 and sum(len(names) for names in puts.values()) == added:
+                # 주인을 못 정한 방문인데 놓은 것뿐이고 모두 한 손님이 놓았다 — 그 손님의 방문이다
+                owner, how, puts = next(iter(puts)), f"{PUT_AT} ({how})", {}
+                out = replace(out, person_id=owner)
+            else:
+                held = every
+        split = bool(held or puts)
+        if split:
+            out, how = self._share(out, held, how, start_ms, end_ms, kept, sure, bool(held) and len(locks) == len(held), puts)
         elif owner is not None and self.holders is not None and (by_kind if covered else seen):
             out = replace(out, held_ms=self._held_ms(sorted(by_kind if covered else cam_removed), owner, start_ms, end_ms))
-        self.records.append(FusedRecord("visit", start_ms, end_ms, out.person_id, how,
-                                        out.detail if not held else detail + extra + " / 든 사람: " + self._held_text(held)))
+        text = out.detail
+        if split:
+            text = detail + extra + (" / 든 사람: " + self._held_text(held) if held else "")
+            text += " / 놓은 사람: " + self._held_text([(n, p) for p, names in puts.items() for n in names]) if puts else ""
+        self.records.append(FusedRecord("visit", start_ms, end_ms, out.person_id, how, text))
         return out
 
     def _camera_extra(self, covered: set, sensor: list[SensorEvent], by_sensor: dict, cam: dict, other: dict | None,
@@ -445,6 +468,26 @@ class ShelfEventFuser:
                 self.locked_units.append((ms, pid, name))
         return out
 
+    def _puts(self, sensor: list[SensorEvent], owner: int | None, added_kinds: tuple) -> dict[int, list[str]]:
+        """이 방문이 묶은 센서 기록의 되돌림 가운데 **그 순간 정한 손님의 몫에 적을 것** → {손님: [종류, …]} (후속 104).
+
+        놓은 것 하나의 사람은 이 순서로 정한다 (꺼낸 것과 같은 차례 — 더 직접 본 근거가 먼저):
+          ① 그 순간 칸에 손이 닿은 사람이 한 명 (확실) → 그 손님
+          ② 방문이 제 근거(손-칸 접촉 · 선반 앞 한 명 …)로 주인을 정했다 → 그 주인 (여기서 안 돌려준다). 꺼낸 물건의 주인을 따라
+             정한 주인(꺼낸 순간에 정한 주인 · 먼저 든 사람)은 여기 안 든다 — 누가 꺼냈는지는 누가 놓았는지를 말해 주지 않는다
+          ③ 그 순간 달리 정한 손님 (선반 앞 한 명 · 그 종류를 가진 손님이 한 명) → 그 손님
+          ④ 못 정했다 → 예전대로 (나눈 방문의 첫 사람 — _share)
+        방문이 적은 놓은 종류(added_kinds)를 넘지 않는다."""
+        if self.put_by is None or not sensor:
+            return {}
+        left = Counter(added_kinds)
+        out: dict[int, list[str]] = {}
+        for name, pid, sure in self.put_by(sensor):
+            if left[name] > 0 and (sure or owner is None):
+                left[name] -= 1
+                out.setdefault(pid, []).append(name)
+        return out
+
     @staticmethod
     def _without(by_kind: dict[str, int], locks: list[tuple[str, int]]) -> dict[str, int]:
         """종류별 개수에서 주인을 이미 정해 둔 것을 뺀 나머지 (종류 순서는 그대로)."""
@@ -479,42 +522,58 @@ class ShelfEventFuser:
 
     def _share(self, out: ShelfVisit, held: list[tuple[str, int | None]], how: str,
                start_ms: float, end_ms: float, kept: int | None = None, sure: set[int] | None = None,
-               all_sure: bool = False) -> tuple[ShelfVisit, str]:
+               all_sure: bool = False, puts: dict[int, list[str]] | None = None) -> tuple[ShelfVisit, str]:
         """종류마다 든 사람이 다른 방문 → 사람별 방문으로 나눈다. 첫 사람의 방문을 돌려주고 나머지는 shares 에 쌓는다
-        (든 사람을 못 본 상품은 '주인 모름' 방문으로 남는다). 놓은 개수는 첫 사람의 방문에 둔다.
-        kept = 다른 근거(how)로 이미 정한 주인 — 그 사람 몫은 '먼저 든 사람'이 아니라 그 근거로 적는다. 그 주인 몫이 하나도 안 남았는데
-        놓은 것이 있으면 놓은 것만 든 그 주인의 방문을 맨 앞에 만든다.
-        sure = 꺼낸 순간에 주인으로 정해 둔 손님들 (후속 103) — 그 사람 몫은 그 근거로 적는다. all_sure = 모든 물건이 그렇게 정해졌다."""
+        (든 사람을 못 본 상품은 '주인 모름' 방문으로 남는다).
+        kept = 다른 근거(how)로 이미 정한 주인 — 그 사람 몫은 '먼저 든 사람'이 아니라 그 근거로 적는다.
+        sure = 꺼낸 순간에 주인으로 정해 둔 손님들 (후속 103) — 그 사람 몫은 그 근거로 적는다. all_sure = 모든 물건이 그렇게 정해졌다.
+        puts = 놓은 것 가운데 그 순간 정한 손님의 몫에 적을 것 {손님: [종류, …]} (후속 104, _puts). 나머지 놓은 것 (그 순간 못 정한 것 ·
+        카메라만 본 것) 은 예전대로 정한 주인(kept), 없으면 첫 사람의 방문에 둔다 — 그 주인 몫이 하나도 없으면 놓은 것만 든 방문을 맨 앞에 만든다."""
         head, sep, _ = out.detail.partition("] ")
         tail = out.detail.partition(" / ")[2]
-        sure = sure or set()
+        sure, puts = sure or set(), puts or {}
+        left = list(out.added_kinds)                                  # 그 순간 정한 손님에게 간 것을 뺀 나머지 놓은 종류
+        for names in puts.values():
+            for name in names:
+                left.remove(name)
+        spare = out.added - sum(len(names) for names in puts.values())
         by: dict[int | None, list[str]] = {}
-        if kept is not None and out.added and all(p != kept for _, p in held):
+        if kept is not None and spare and all(p != kept for _, p in held):
             by[kept] = []
         for name, p in held:
             by.setdefault(p, []).append(name)
+        for p in puts:
+            by.setdefault(p, [])
         order = [h[1] for h in held]
-        people = sorted(by, key=lambda p: (p is None, order.index(p) if p in order else -1))
+        # 차례: (정한 주인의 놓은 것만 든 방문) → 꺼낸 것이 있는 사람들 (정한 순서) → 놓은 것만 있는 사람들 → 주인 모름
+        people = sorted(by, key=lambda p: (p is None, order.index(p) if p in order else -1 if p == kept else len(order)))
+        rest = kept if kept is not None else people[0]
         parts = []
-        for i, p in enumerate(people):
-            names = by[p]
+        for p in people:
+            names, put = by[p], puts.get(p, [])
             label = how if p == kept and kept is not None else LOCKED if p in sure else FIRST_HELD
-            text = (f"{head}{sep}" if sep else "") + (f"꺼냄: {', '.join(names)}" if names else "꺼낸 것 없음") + f" ({label})"
+            text = (f"{head}{sep}" if sep else "") + (f"꺼냄: {', '.join(names)} ({label})" if names else
+                                                      f"꺼낸 것 없음 ({label})" if p == kept and kept is not None else "꺼낸 것 없음")
+            text += f" · 놓음: {', '.join(put)} ({PUT_AT})" if put else ""
             text += (f" -> 손님 {p}" if p is not None else "") + (f" / {tail}" if tail else "")
             # 종류 목록도 그 사람 몫만 — 통째로 두면 장부가 다른 사람 몫의 종류까지 그 사람이 가진 것으로 읽는다 (4차 C13: 건넴 감지가
             # 동과루만 집은 손님에게서 칸타타를 옮겼다)
             parts.append(replace(out, person_id=p if p is not None else -1, removed=len(names),
-                                 added=out.added if i == 0 else 0, detail=text, removed_kinds=tuple(names),
-                                 added_kinds=out.added_kinds if i == 0 else (),
+                                 added=len(put) + (spare if p == rest else 0), detail=text, removed_kinds=tuple(names),
+                                 added_kinds=tuple(put) + (tuple(left) if p == rest else ()),
                                  held_ms=(self._held_ms(names, p, start_ms, end_ms)
-                                          if p is not None and self.holders is not None else None)))
+                                          if p is not None and names and self.holders is not None else None)))
         self.shares.extend(parts[1:])
         if kept is not None and sure - {kept}:
-            return parts[0], f"{how} — 꺼낸 순간에 다른 손님으로 정한 것은 그 손님에게"
-        if kept is not None:
-            return parts[0], f"{how} — 다른 손님이 먼저 든 것은 그 손님에게 (전체 카메라)"
-        basis = LOCKED if all_sure else f"{LOCKED} · {FIRST_HELD}" if sure else FIRST_HELD
-        return parts[0], f"{basis} — 사람별로 나눔 ({how})"
+            text = f"{how} — 꺼낸 순간에 다른 손님으로 정한 것은 그 손님에게"
+        elif kept is not None and any(p != kept for _, p in held):
+            text = f"{how} — 다른 손님이 먼저 든 것은 그 손님에게 (전체 카메라)"
+        elif kept is not None or all(p is None for _, p in held):
+            text = how                                                # 꺼낸 것은 안 나눴다 (주인 것 그대로 · 모름 그대로)
+        else:
+            basis = LOCKED if all_sure else f"{LOCKED} · {FIRST_HELD}" if sure else FIRST_HELD
+            text = f"{basis} — 사람별로 나눔 ({how})"
+        return parts[0], text + (f" · 놓은 것은 {PUT_AT}에게" if puts else "")
 
     def take_shares(self) -> list[ShelfVisit]:
         """방금 나눈 방문의 나머지 사람 몫 (detail_visit 바로 뒤에 꺼내 간다)."""
@@ -554,6 +613,10 @@ class ShelfEventFuser:
                 # 꺼낸 순간에 주인을 확실히 정해 둔 기록 — 그 주인 그대로 (후속 103)
                 owner, how = locks[0][1], LOCKED
                 self.locked_units += [(ms, pid, name) for name, pid, ms in locks]
+            put = self.put_by([s]) if self.put_by is not None and added and owner is None else []
+            if len({pid for _, pid, _ in put}) == 1:
+                # 손 접촉 · 선반 앞으로는 못 정한 되돌림인데 그 순간 놓은 손님을 정해 뒀다 (그 종류를 가진 손님이 한 명) — 후속 104
+                owner, how = put[0][1], PUT_AT
             kind = self.config.sensor_kinds.get(s.slot)     # 레인의 상품을 아는 센서면 종류도 적는다 (후속 96)
             visit = ShelfVisit(person_id=owner if owner is not None else -1, shelf=self.slot_shelf.get(s.slot, s.slot),
                                start_frame=self.overview_axis.to_frame(early),

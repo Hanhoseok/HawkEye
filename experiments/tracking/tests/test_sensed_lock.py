@@ -248,13 +248,14 @@ def test_take_is_not_sure_when_two_customers_hold_that_kind():
     assert judge._locked(judge.fuser.sensors) == []
 
 
-def test_put_back_is_never_kept():
+def test_put_back_is_not_among_the_items_decided_at_the_take():
+    # 놓은 것은 '정해 둔 주인' 이 아니다 — 누가 놓았는지는 따로 묻는다 (후속 104, tests/test_put_owner.py)
     from test_sensor_instant import put
     judge, risk = judge_with([put(1000.0)])
     judge.fuser._touch_owners = lambda start, end, shelf: {2}
     judge._count_sensed(frame_at(1000.0))
     row = sensed(judge)[0]
-    assert (row["pid"], row["count"], row["sure"]) == (2, -1, False) and judge._locked(judge.fuser.sensors) == []
+    assert (row["pid"], row["count"]) == (2, -1) and judge._locked(judge.fuser.sensors) == []
 
 
 def test_take_whose_visit_already_ended_is_not_kept():

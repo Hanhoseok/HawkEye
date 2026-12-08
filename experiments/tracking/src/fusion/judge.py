@@ -101,6 +101,7 @@ class DualJudge:
         self.fuser.hold_wait_ms = self.visit_delay_ms
         if config.sensor_instant:
             self.fuser.locked = self._locked   # 꺼낸 순간에 확실히 정한 주인은 방문 끝에 다시 정하지 않는다 (후속 103)
+            self.fuser.put_by = self._put_owners   # 놓은 것은 그 순간 정한 손님의 몫에 적는다 (후속 104)
         if self.holders is not None and getattr(risk, "book", None) is not None:
             self.holders.resolve = risk.book.resolve   # 든 뒤에 합쳐진 신원은 한 사람으로
         if self.holders is not None and config.swap_since_confusion:
@@ -1150,6 +1151,20 @@ class DualJudge:
                     out.append((row["name"], book.resolve(row["pid"]), s.at_ms))
         return out
 
+    def _put_owners(self, sensor: list[SensorEvent]) -> list[tuple[str, int, bool]]:
+        """그 센서 기록들의 되돌림 가운데 **그 순간 누가 놓았는지 정해 둔 것** → [(종류, 손님, 확실한가), …] (후속 104).
+        확실 = 그 순간 칸에 손이 닿은 사람이 한 명. 선반 방문 · 센서만의 방문이 그 기록을 묶어 갈 때 부른다 (ShelfEventFuser.put_by)."""
+        book = getattr(self.risk, "book", None)
+        if book is None:
+            return []
+        out = []
+        for s in sensor:
+            i = next((i for i, x in enumerate(self.fuser.sensors) if x is s), None)
+            for row in self._sensed.get(i, ()):
+                if row["until_ms"] is None and row["count"] < 0 and row["counted"] and row["pid"] > 0:
+                    out.append((row["name"], book.resolve(row["pid"]), bool(row.get("sure"))))
+        return out
+
     def _locked_count(self, pid: int, name: str, until_ms: float, book) -> int:
         """그 손님의 그 종류 가운데 꺼낸 순간에 주인으로 확실히 정해 둔 개수 (until_ms 까지의 센서 기록) — 방문에 넘긴 것 + 아직 방문 전인 것."""
         n = sum(1 for ms, p, k in self.fuser.locked_units if k == name and ms <= until_ms and book.resolve(p) == pid)
@@ -1161,9 +1176,10 @@ class DualJudge:
                       book) -> tuple[int | None, str, bool, bool]:
         """센서 기록 한 개의 주인 → (손님, 근거, 든 것으로 받쳐졌나, 확실한가). 못 정하면 (None, 까닭, False, False).
 
-        확실한가 (후속 103) — 꺼냄에서만 본다: 그 종류를 손에 든 것을 본 손님이 **한 명뿐**이었거나 (아직 센서 기록과 안 맞춘 든 줄의
+        확실한가 (후속 103) — 꺼냄: 그 종류를 손에 든 것을 본 손님이 **한 명뿐**이었거나 (아직 센서 기록과 안 맞춘 든 줄의
         주인이 한 명), 그 순간 칸에 손이 닿은 사람이 한 명이었다. 그 종류를 든 손님이 여럿이거나 '선반 앞 한 명'으로만 정한 것은 확실하지
         않다. 확실한 것은 방문이 끝날 때 주인을 다시 정하지 않는다 (_locked).
+        되돌림 (후속 104): 그 순간 칸에 손이 닿은 사람이 한 명이면 확실. 방문은 놓은 것을 그 순간 정한 손님의 몫에 적는다 (_put_owners).
 
         꺼냄: 그 종류를 손에 든 것을 카메라가 본 사람 (센서가 지운 카메라 줄의 주인을 물려받는다 — 이 방문에서 센서 몫을 덜 받은 사람부터,
         먼저 든 줄부터). 선반 방문이 끝날 때의 기준과 같다 (그 종류를 먼저 든 사람). 아직 아무도 든 것을 못 봤으면 그 순간 손이 칸에 닿은
@@ -1183,7 +1199,7 @@ class DualJudge:
         late = s.at_ms + self.config.event_tolerance_seconds * 1000.0
         touched = {book.resolve(p) for p in self.fuser._touch_owners(early, late, self.fuser.slot_shelf.get(s.slot, s.slot))}
         if len(touched) == 1:
-            return touched.pop(), "손-칸 접촉", row["count"] < 0, row["count"] > 0
+            return touched.pop(), "손-칸 접촉", row["count"] < 0, True
         there = {book.resolve(p) for p in self.fuser.present(early, late)}
         if len(there) == 1:
             return there.pop(), "선반 앞 한 명", row["count"] < 0, False
@@ -1267,24 +1283,32 @@ class DualJudge:
             # 그 방문에 누가 있었는지 모르면 (선반 앞에서 본 손님이 없다) 장부로는 말할 수 없다 — 걸지 않는다
         if not wrong:
             return fused
-        added = list(fused.added_kinds)
+        # 놓은 것은 나눈 몫(shares)에 적혀 있을 수도 있다 (후속 104) — 그 종류의 놓음이 적힌 방문을 찾아 거기서 고친다
+        parts = [fused, *shares]
+        kinds_of = [list(v.added_kinds) for v in parts]
+        dropped = [0] * len(parts)
         by_sensor = Counter(kind for _, kind, _ in put)
-        same = 0
         texts = []
         for lane, kind, other, ms, why in wrong:
+            at = next((k for k, names in enumerate(kinds_of) if kind in names), None)
+            added = kinds_of[at] if at is not None else []
             if kind in added and other is not None and added.count(other) > by_sensor[other]:
                 # 카메라가 본 그 놓음이 이미 따로 세어져 있다 (센서보다 더 본 것으로) — 센서의 놓음과 같은 물건이다. 한 번만 센다
                 added.remove(kind)
-                same += 1
+                dropped[at] += 1
             elif kind in added:
                 added[added.index(kind)] = other or UNKNOWN_KIND
             texts.append(f"{lane} ({kind} 자리) 에 {other or '다른 물품'}")
             if any(a.get("what", "wrong") == "wrong" and a["kind"] == kind and a.get("seen") == other and a["ms"] >= start_ms
                    for a in self.kind_finds if other is not None):
                 continue                            # 선반 물품 종류 검사가 이미 적었다 — 방문의 종류만 고친다
-            self.kind_finds.append({"ms": ms, "lane": lane, "kind": kind, "seen": other, "pid": fused.person_id, "why": why,
+            who = parts[at].person_id if at is not None else fused.person_id      # 그 놓음이 적힌 몫의 손님
+            self.kind_finds.append({"ms": ms, "lane": lane, "kind": kind, "seen": other, "pid": who, "why": why,
                                     "what": "wrong"})
-        return replace(fused, added=fused.added - same, added_kinds=tuple(added),
+        for k in range(1, len(parts)):
+            if tuple(kinds_of[k]) != tuple(parts[k].added_kinds):
+                shares[k - 1] = replace(parts[k], added=parts[k].added - dropped[k], added_kinds=tuple(kinds_of[k]))
+        return replace(fused, added=fused.added - dropped[0], added_kinds=tuple(kinds_of[0]),
                        detail=fused.detail + " / 레인의 상품과 다른 물품이 놓임: " + ", ".join(texts))
 
     def _sensor_only(self, now_ms: float, hold: list | None = None) -> list[ShelfVisit]:
@@ -1377,9 +1401,9 @@ class DualJudge:
                 for i in self.fuser._sensor_used - used:
                     self._sensor_end[i] = stop_ms
                 self._settled.append((start_ms, stop_ms))
-                if fused.added > 0:
-                    self._put_back.append((start_ms, stop_ms))
                 shares = self.fuser.take_shares()    # 든 사람별로 나눈 방문의 나머지 몫 (fusion.overview_owner)
+                if any(v.added > 0 for v in [fused, *shares]):   # 놓은 것은 나눈 몫에 있을 수도 있다 (후속 104)
+                    self._put_back.append((start_ms, stop_ms))
                 fused = self._lane_check(fused, shares, sorted(self.fuser._sensor_used - used), start_ms, stop_ms)
                 visits.append(fused)
                 visits += shares
