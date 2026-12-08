@@ -506,9 +506,11 @@ class HolderTracker:
         return {pid: sorted(times)[self.min_frames - 1] for pid, times in seen.items()
                 if len(times) >= self.min_frames and had[pid] < self.min_frames}
 
-    def owners(self, removed_by: dict[str, int], start_ms: float, until_ms: float) -> list[tuple[str, int | None]]:
+    def owners(self, removed_by: dict[str, int], start_ms: float, until_ms: float,
+               given: Counter | None = None) -> list[tuple[str, int | None]]:
         """줄어든 상품 하나마다 (종류, 꺼낸 사람 또는 None). 그 종류를 든 사람 가운데 **아직 하나도 못 받은 사람**에게 먼저 든 순서로
         하나씩, 다 받았으면 첫 사람에게. 든 사람이 적은 종류부터 정한다.
+        given = 이 방문에서 다른 근거로 이미 몫을 받은 사람 → 개수 (꺼낸 순간에 정한 주인, 후속 103) — 그 사람은 받은 것으로 치고 시작한다.
 
         한 사람이 든 상품 하나가 장면마다 다른 종류로 읽힐 수 있다 (4차 C19: 애플사이다 하나를 든 손님이 칸타타 · 동과루로도 읽혀
         '칸타타를 먼저 든 사람'까지 됐다 — 두 사람이 하나씩 꺼냈는데 2개가 한 사람에게 붙었다). 그래서 종류마다 따로 '먼저 든 사람'을
@@ -520,7 +522,7 @@ class HolderTracker:
             for name, n in removed_by.items():
                 if n > len(holders[name]):
                     holders[name] += [p for p in self.first_holders(name, start_ms, until_ms, True) if p not in holders[name]]
-        given: Counter = Counter()
+        given = Counter(given or {})
         picked: dict[str, list[int | None]] = {}
         for name in sorted(removed_by, key=lambda n: (len(holders[n]), n)):
             who = holders[name]

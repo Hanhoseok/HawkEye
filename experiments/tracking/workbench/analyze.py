@@ -393,7 +393,8 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
         who = _who(h["pid"], customers)
         if h.get("cam") == "sensor":
             n = h.get("count", 1)
-            return f"센서 기록: {h['name']} {'꺼냄' if n > 0 else '되돌림'} — {who}에게 {n:+d}개 먼저 셈 (주인: {h.get('how') or '?'})"
+            sure = " · 확실" if h.get("sure") else ""     # 확실한 꺼냄은 방문 끝에 주인을 다시 정하지 않는다 (후속 103)
+            return f"센서 기록: {h['name']} {'꺼냄' if n > 0 else '되돌림'} — {who}에게 {n:+d}개 먼저 셈 (주인: {h.get('how') or '?'}{sure})"
         return f"{who} 손에 {h['name']} — 바로 1개로 셈{saw.get(h.get('cam', ''), '')}"
 
     def after(h: dict) -> str:
@@ -403,6 +404,8 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
             return " · 그 종류를 손에 든 사람이 보여 그 손님에게 옮김"
         if h.get("by") == "sensor":
             return " · 그 종류의 센서 기록이 와서 센서가 대신 셈"
+        if h.get("cam") == "sensor" and h.get("sure") and h["until"] is not None:
+            return " · 선반 방문이 끝나 방문의 개수로 바뀜 — 주인은 꺼낸 순간에 정한 그대로"
         return " · 선반 방문이 끝나 방문의 개수로 바뀜" if h["until"] is not None else " · 덮는 선반 방문 없음 (그대로 남음)"
 
     def skipped(h: dict) -> str:
