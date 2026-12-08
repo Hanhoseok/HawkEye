@@ -214,7 +214,7 @@ def _shelf_items(run_dir: str, pair: str, w: int, h: int, fps: float, offset: fl
 
 
 def _overview_items(run_dir: str, pair: str, ms_of) -> list:
-    """전체 카메라에서 찾은 상품 (scripts/product_overview_items.py 가 남긴 것) — [장면 번호, 상품들, 그 장면의 시각(ms)].
+    """전체 카메라에서 찾은 상품 (scripts/products/product_overview_items.py 가 남긴 것) — [장면 번호, 상품들, 그 장면의 시각(ms)].
     보기만 한다 — 판정에는 안 들어간다. 기록이 없으면 빈 목록."""
     return _item_rows(ROOT / "outputs" / run_dir / pair / "angle1" / "product_items.jsonl", ms_of)
 

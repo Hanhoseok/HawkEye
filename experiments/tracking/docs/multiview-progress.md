@@ -428,7 +428,7 @@ N 영상에서 전체 카메라 신원이 정답보다 많은 경우를 첫 장�
 
 4. **사람이 스쳐 지나가거나 겹칠 때 신원이 뒤바뀌는 문제는 해결됐나** — 3차에서 고친 것(가장자리 변 + 되살아난 번호 다시 판정)은 이 문제가 아니라
    '한 사람이 여러 신원으로 쪼개짐'과 '끊겼다 되살아난 추적 번호가 다른 사람에게 신원을 넘김'(C12)이었다. 겹침 뒤바뀜은 따로 재 본 적이 없어 이번에 점검했다.
-   - 방법(`scripts/review_swapcheck.py`): 정답 2명 15쌍, 전체 카메라에서 두 손님 상자가 겹친 86곳 중 전후 모습을 비교할 수 있었던 62곳.
+   - 방법(`scripts/legacy/review_swapcheck.py`): 정답 2명 15쌍, 전체 카메라에서 두 손님 상자가 겹친 86곳 중 전후 모습을 비교할 수 있었던 62곳.
      겹치기 전·후 몸통 색 분포를 비교해 '서로 바꾼 쪽'이 더 비슷하면 의심 → 7곳(C1·C2 둘·C3·C13·C15·T9).
    - 7곳 모두 영상(차례로 읽은 프레임, 바지·신발로 구분)으로 확인 → **번호 그대로**. 가림(앞사람 몸이 뒷사람 상자에 들어감)·창가 역광으로 색이 달라 보였을 뿐.
      T9 10.6초는 도둑이 나간 뒤 그 번호가 오른쪽 끝 외투·의자 상자로 옮겨 간 것(C-24).
@@ -883,7 +883,7 @@ REVIEW 를 경보로 치면 늘어나는 거짓 경보: C13(동작만 3 / 결제
 
 사용자가 분석 도구(후속 10~13)를 직접 써 보고 낸 첫 문제: **"두 화면에서 같은 사람임을 추적하는데 중간중간 끊기는 경우가 굉장히 빈번하다."**
 후속 6(11-07)에서 같은 것을 한 번 쟀다(짝 47 → 55%). 이번에는 지금 기본 기록(`outputs/dual_eval_pose3`)으로 다시 재고, 원인을 수치로 좁히고, 해결 후보를 기록 재실행으로 견줬다.
-**코드·설정은 고치지 않았다 — 분석과 실험만.** 아래 숫자는 모두 `scripts/link_diagnose.py` 로 다시 나온다 (`why` · `fit` · `try`, 영상·모델 없이 기록만으로).
+**코드·설정은 고치지 않았다 — 분석과 실험만.** 아래 숫자는 모두 `scripts/diagnose/link_diagnose.py` 로 다시 나온다 (`why` · `fit` · `try`, 영상·모델 없이 기록만으로).
 
 ### 어떻게 쟀나
 - 짝은 0.5초 조각마다 다시 정한다(`src/fusion/cross_view.py` `update`). 그 함수를 감싸, 선반 카메라에 사람이 보인 조각마다 결과와 이유를 적었다. 짝짓기는 원래 코드가 그대로 한다.
@@ -1100,7 +1100,7 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
     split_sensor_events 가 그 뒤 카메라 시차를 빼서 angle0 시각으로 쓴다 (`--axis angle0` 기본). 열 `angle1_sec` 추가, sensor_index 에 `axis`·`sync_offset_ms`.
     시차·angle0 영상 없는 짝이 하나라도 있으면 아무 파일도 안 쓴다. 시각은 소수 2자리 (시차가 0.1초 반올림에 묻히지 않게).
   - label_takes 기준 화면 angle0, 옆 화면 angle1(시차 맞춤, `--single` 로 끔). sensor_index axis 가 angle0 이 아니면 라벨·대조·보정 거부.
-  - 이미 찍은 정답 4줄(C01·C02)은 `scripts/migrate_takes_axis.py` 로 옮김 — 백업(takes_angle1_backup.csv)에서 늘 다시 계산하고,
+  - 이미 찍은 정답 4줄(C01·C02)은 `scripts/legacy/migrate_takes_axis.py` 로 옮김 — 백업(takes_angle1_backup.csv)에서 늘 다시 계산하고,
     지금 파일이 백업/예상 결과/그 외 중 무엇인지 보고 그 외면 멈춘다 (두 번 빼지 않음).
   - 확인: C01 대조 dt 가 옮기기 전후 같다 (+0.34s, −0.09s — 정답과 센서가 같이 움직임). C02 6.24s 스냅샷에서 두 화면 같은 동작.
 - 센서 정밀도 자체는 그대로 ±1초 (센서·mp4 기록 시각 모두 초 단위). 축을 바꿔도 센서가 더 정확해지지는 않는다.
@@ -1147,7 +1147,7 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
 
 ## 후속 20 — 3차 레인 그림 비교 첫 측정 (기본 설정, 2026-11-12)
 
-- `scripts/eval_lanes3.py`: `pose`(yolov8n-pose 10Hz 사람 상자·손목 캐시) → `diff`(SlotDiff 를 레인 L1·L2·L3 에, 가림 구간 기록 `episodes.csv`) → `eval`(정답 74·센서와 대조).
+- `scripts/diagnose/eval_lanes3.py`: `pose`(yolov8n-pose 10Hz 사람 상자·손목 캐시) → `diff`(SlotDiff 를 레인 L1·L2·L3 에, 가림 구간 기록 `episodes.csv`) → `eval`(정답 74·센서와 대조).
   `src/shelf/slot_diff.py` 에 평가용 `episodes`·`finish()` 를 덧붙임 (판정 결과·반환값은 그대로).
   규칙: 정답 하나는 최대 한 변화(같은 레인, 가림 구간 ±1초), 재현율은 정답 행 단위, 정밀도는 변화 단위, 같은 가림 안 꺼냄+넣음이고 그림 그대로면 '되돌림 쌍'(정상).
 - **결과 (기본값 그대로, 맞추기 전)**
@@ -1283,7 +1283,7 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
 
 3차는 바코드를 찍어 결제했다. 스캐너 삑 소리(약 3.4kHz 순음, 0.2~0.4초)가 두 카메라 녹음에 모두 남고 선반 카메라(angle0)가 더 크게 들린다.
 결제 완료음은 따로 없다 → **삑 한 번 = 물건 하나 스캔**.
-- `scripts/beep_payments.py`: 39편 삑 찾기 → `labels/store01_shoot3/beeps.csv`, 결제 라벨 초안 → `payments.csv` (checked_by=beep-draft).
+- `scripts/labeling/beep_payments.py`: 39편 삑 찾기 → `labels/store01_shoot3/beeps.csv`, 결제 라벨 초안 → `payments.csv` (checked_by=beep-draft).
   5초 안에 이어진 스캔을 한 계산으로 묶어 paid(품목 수 = 스캔 수, 시각 = 마지막 스캔, 공통 시각축). 0.1초 이하 짧은 소리는 빼고 메모.
   대본: T06 → incomplete, N06 → cancelled, 스캔 없음 → none. 39편 모두 대본의 스캔 수와 맞았다.
 - `scripts/label_payments.py --shoot 3`: 초안 검증 — 실제 장면 시각(3차 angle1 VFR), 삑 눈금, g/h 표시 이동, v 확인 완료.
@@ -1464,7 +1464,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
   기록(탐지·추적) 차이다. 이 기록은 C06·C12·C15 를 더 틀리고 T01·T10 을 맞힌다 (정상 10/12 · 복합 12/18 · 절도 4/9). 한계 A-16.
   아래 '예전/바닥' 비교는 모두 이 기록 하나에서 했으므로 서로 견주는 데는 문제없다.
 
-### 바닥 통일 검증 (`scripts/floor_check.py`)
+### 바닥 통일 검증 (`scripts/diagnose/floor_check.py`)
 - `tiles`: area_setting 장면을 두 카메라에서 각각 위에서 본 그림으로 펴서 **타일 줄눈**(메모지와 상관없는 표시)이 겹치는지 잼.
   두 카메라에 함께 보이는 바닥 약 0.89㎡, 어긋남 중앙 0.5cm · 최대 0.7cm. 그림 `outputs/floor_check/tiles.jpg`.
 - `feet`: 두 카메라에 한 명씩, 둘 다 발목이 보인 순간의 발 거리. 36쌍 3,640표본 — **중앙 4.0cm · 90% 8.4 · 95% 10.1**. 쌍별 중앙 1.8~7.1cm.
@@ -1677,7 +1677,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 ## 후속 43 — 가짜 상자를 두 화면 짝 후보에서 빼기 (2026-11-13)
 
 후속 41 의 해결 후보 중 첫 번째를 했다 (사용자 결정 "가짜 상자부터 빼기"). 숫자는 모두 **이 컴퓨터 기록**(3차 26/39 — 팀원 기록은 27/39, 한계 A-16)을
-`scripts/link_diagnose.py [--shoot 3] gate` 로 끔/켬 두 번 다시 판정해 견준 것이다.
+`scripts/diagnose/link_diagnose.py [--shoot 3] gate` 로 끔/켬 두 번 다시 판정해 견준 것이다.
 
 ### 규칙 (`fusion.link_customers_only`, 기본 꺼짐 · `dual_eval.py --shoot 3` 에서 켬)
 전체 카메라 신원은 그 조각(0.5초)에 아래 둘 중 하나를 채운 장면이 **하나라도** 있어야 짝 후보다.
@@ -1833,7 +1833,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 
 사용자 요청 "후속 44 덧붙임 2 의 고칠 방향 중 ①(이미 보이는 신원의 상자와 포개진 상자에는 새 신원을 주지 않고 보류)과 ⑤(탐지 점수가 낮은 상자로는 신원을 만들거나 되살리지 않고 보류)를 해 보자".
 둘 다 만들고, 2·3차 모든 짝에서 켜고 끄며 쟀다. **결론: 둘 다 기본은 꺼 둔다.** 포개짐 보류는 3차에서 이득이 뚜렷하지만 2차에서 두 사람을 한 신원으로 합친 짝이 나왔고, 낮은 점수 보류는 3차에서 대가가 크다.
-코드: `src/identity/registry.py`, 설정 `identity.nested_hold_overlap` · `identity.min_identity_score`(둘 다 0 = 끔), 도구 `scripts/identity_hold.py`, 시험 `tests/test_identity_hold.py`(11개, 전체 412 통과).
+코드: `src/identity/registry.py`, 설정 `identity.nested_hold_overlap` · `identity.min_identity_score`(둘 다 0 = 끔), 도구 `scripts/diagnose/identity_hold.py`, 시험 `tests/test_identity_hold.py`(11개, 전체 412 통과).
 
 ### 먼저 — 이 컴퓨터의 기록을 다시 만들었다
 - 2·3차 모두 지금 코드로 처음부터 다시 돌리며 저장분을 남겼다(`dual_eval.py --shoot N run --record-cache`, 각 약 1시간). 실패 0.
@@ -1904,7 +1904,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - 낮은 점수 보류: 3차(지금 카메라 자리)에서 대가가 커서 안 켠다. 겨냥했던 C03 창가 상자는 포개짐 보류로 막힌다.
 - 코드와 시험은 남긴다(기본 0 = 끔, 끄면 예전과 한 글자도 같다 — `regress.py check` 통과). 다시 촬영하면 `identity_hold.py grid` 한 번으로 다시 잰다.
 
-### 도구 (`scripts/identity_hold.py`, 저장분 필요)
+### 도구 (`scripts/diagnose/identity_hold.py`, 저장분 필요)
 - `grid`: 기준 후보(포개짐 0.5·0.7·0.9, 점수 0.3·0.35·0.4·0.5 × 전체 카메라만/두 카메라)를 모두 돌려 정상(N)과 전체를 따로 적고, 끔과 달라진 짝을 나열.
 - `try nested=.. score=.. [both=1]`: 한 조합. `who <짝>`: 그 짝 전체 카메라에서 추적 번호의 신원이 바뀐 순간(끔 → 켬). `links`: 두 화면 짝 비교. `held`: 포개져 보류된 번호마다 그 뒤 무엇이 됐나.
 - 고친 버그 하나: `links` 가 기록기를 단 채로 다음 조합을 다시 계산해, 그 계산의 조각이 앞 기록기에 마지막 짝 이름(T10)으로 섞였다(합계 줄은 그 전에 찍혀 무사, 짝별 줄만 틀림). 다시 계산을 먼저 다 하도록 고침.
@@ -2126,7 +2126,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - C20 의 번호 뒤바뀜(C-26)은 이번에 손대지 않았다.
 
 ### 남긴 것
-- 코드: `src/identity/registry.py`(두 규칙) · `src/core/config.py`(설정 두 개) · `scripts/dual_eval.py`(`one_box_per_identity` 켬) · `scripts/review_export.py`(짝 번호) · `scripts/identity_hold.py`(`jump` · `single` · `--base`).
+- 코드: `src/identity/registry.py`(두 규칙) · `src/core/config.py`(설정 두 개) · `scripts/dual_eval.py`(`one_box_per_identity` 켬) · `scripts/review_export.py`(짝 번호) · `scripts/diagnose/identity_hold.py`(`jump` · `single` · `--base`).
 - 테스트 `tests/test_identity_jump_single.py` 14개, 전체 432 통과.
 - 한계: A-19 🟢, C-27 🟡, C-22 · C-24 갱신. 이 문서 맨 위 요약표의 내 줄이 옛 번호(37~42)로 남아 있던 것을 39~44 로 고치고 45~48 줄을 채웠다.
 - 임시 스크립트(커밋 안 함): `outputs/explain/q_flow.py`(추적 번호의 신원 흐름) · `q_jumpsim.py`(건너뛴 번호의 외형 유사도). 비교 출력: `outputs/jump_single_shoot{2,3}.txt` · `outputs/single2_shoot{2,3}.txt` · `outputs/outsider_shoot{2,3}.txt`.
@@ -2223,7 +2223,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - 뒤 단계 셋(결제 붙이기 · 두 사람일 때 주인 · 센서와 카메라의 되돌림 합치기)은 고치지 않았다.
 
 ### 남긴 것
-- 코드: `scripts/product_shelf_cache.py` · `scripts/product_shelf_report.py`. 테스트 `tests/test_product_shelf.py` 7개, 전체 480 통과.
+- 코드: `scripts/products/product_shelf_cache.py` · `scripts/products/product_shelf_report.py`. 테스트 `tests/test_product_shelf.py` 7개, 전체 480 통과.
 - 파이프라인 코드(`src/`)는 안 바꿨다.
 
 ## 후속 51 — 상품 모델 기록을 분석 도구에서 보기 (2026-11-19)
@@ -2253,7 +2253,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 사용자 요청: "선반카메라만 물건을 포착하는데 전체카메라에서도 물건을 포착하게 하고 싶어. 애초에 학습할 때 전체카메라의 영상도 넣었거든".
 자세한 표는 `docs/shelf-map.md` '전체 카메라에서도 상품 찾기'. 수치는 이 컴퓨터의 3차 39편(`outputs/dual_eval_shoot3_prod`)에서 낸 것이다.
 
-- 한 것: 전체 카메라(angle1) 영상에 상품 모델(2차 yolov8n)을 돌려 기록에 남기고(`scripts/product_overview_items.py`), 분석 도구 '물건 집기'의 전체 카메라 화면에 상자를 그린다. 상자 색 = 종류 (선반 카메라도 같은 색).
+- 한 것: 전체 카메라(angle1) 영상에 상품 모델(2차 yolov8n)을 돌려 기록에 남기고(`scripts/products/product_overview_items.py`), 분석 도구 '물건 집기'의 전체 카메라 화면에 상자를 그린다. 상자 색 = 종류 (선반 카메라도 같은 색).
 - **보기만 한다.** 판정 코드(`src/`)는 안 바꿨고 점수도 그대로다 (갤러리 31 / 39).
 - 센 것: 처음 진열을 맞게 본 영상 33 / 39 (점수 0.5 이상이면 39 / 39), 꺼낸 뒤 10초 안에 선반 밖에서 그 종류를 본 꺼냄 65 / 66, 첫 꺼냄 전 선반 밖 상자 65 / 3,543장.
 - 본 것: N03 의 42장은 손님이 들어올 때부터 든 둥근 물건을 동과루로 본 것 — 들고 있다는 것만으로 이 매장에서 꺼냈다고 할 수 없다.
@@ -2267,7 +2267,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - 판정에 안 쓴다 · 누가 들었는지 안 붙였다 · '봤다'의 기준이 느슨하다 · 모델이 이 영상으로 학습했다 · 실시간이 아니다 · 첫 꺼냄 전 23장은 안 열어 봤다.
 
 ### 남긴 것
-- 코드: `scripts/product_overview_items.py`, `scripts/review_export.py`(`overview_items`), `workbench/data.py`(보기 데이터 11 — 열면 2차 · 3차도 한 번 다시 만든다), `workbench/static/app.js`.
+- 코드: `scripts/products/product_overview_items.py`, `scripts/review_export.py`(`overview_items`), `workbench/data.py`(보기 데이터 11 — 열면 2차 · 3차도 한 번 다시 만든다), `workbench/static/app.js`.
 - 테스트: `tests/test_product_overview.py` 8개.
 
 ## 후속 53 — 전체 카메라의 개수로 꺼냄을 세어 봄 (2026-11-20)
@@ -2287,7 +2287,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - 영상 전체의 차이만 봤다 (언제 · 누가는 모름) · 판정에 안 넣었다 · 기준값을 39편을 보고 골랐다 · 모델이 자리로 종류를 배웠을 수 있다 (C16).
 
 ### 남긴 것
-- 코드: `scripts/product_overview_items.py --count` (`merge` · `counts` · `stable_states` · `count_report`). 테스트 3개 더함 (`tests/test_product_overview.py` 11개).
+- 코드: `scripts/products/product_overview_items.py --count` (`merge` · `counts` · `stable_states` · `count_report`). 테스트 3개 더함 (`tests/test_product_overview.py` 11개).
 
 ## 후속 54 — 전체 카메라 개수를 방문마다 세어 판정에 넣음 (2026-11-20)
 
@@ -2297,7 +2297,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 ### 한 일
 - `src/fusion/overview_count.py` — 전체 카메라 장면마다 선반 자리 안의 상품을 종류별로 세고, 사람 상자가 선반 자리와 겹친 장면은 버리고, 방문마다 전 개수 - 뒤 개수를 낸다.
 - 판정 연결 (`fusion.overview_count`, **기본 꺼짐**): 선반 방문의 개수만 바꾼다. 방문 · 주인은 선반 카메라 그대로. 못 세면 선반 지도 개수. 센서가 있으면 센서 먼저.
-- `scripts/product_overview_items.py --visits` — 방문마다 정답(`takes.csv`)과 견준다. 판정과 같은 차례로 묻는다.
+- `scripts/products/product_overview_items.py --visits` — 방문마다 정답(`takes.csv`)과 견준다. 판정과 같은 차례로 묻는다.
 - 분석 도구 보기 하나 더: **3차 · 상품 모델 + 전체 카메라 개수** (`#/32`).
 
 ### 결과
@@ -2320,7 +2320,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 - 판정 점수는 안 올랐다 · 모델이 안 본 시험 8편에서는 이득 0 · 센서 방식에서는 이득이 거의 없다 · 선반 자리를 영상 처음 1초로 잡는다 · 실시간에는 안 연결 · 가림을 사람 상자로만 안다.
 
 ### 남긴 것
-- 코드: `src/fusion/overview_count.py`, `src/fusion/shelf_events.py` · `judge.py` · `src/core/config.py` · `src/risk/customers.py` (연결), `scripts/dual_eval.py` (`overview_products`), `scripts/product_overview_items.py --visits`, `workbench/data.py` (보기 32).
+- 코드: `src/fusion/overview_count.py`, `src/fusion/shelf_events.py` · `judge.py` · `src/core/config.py` · `src/risk/customers.py` (연결), `scripts/dual_eval.py` (`overview_products`), `scripts/products/product_overview_items.py --visits`, `workbench/data.py` (보기 32).
 - 테스트: `tests/test_overview_count.py` 23개, `tests/test_workbench_shoots.py` 1개 더함. 전체 519개 통과.
 
 ## 후속 55 — 선반 앞 머묾이 가리던 구멍을 메우고 머묾을 빼는 설정을 만듦 (2026-11-20)
@@ -2500,10 +2500,10 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 3. **두 카메라 시차** — 소리로 맞춤 (`scripts/sync_pair.py`): 소리 + 결제음 30편, 소리 9편, 결제음 1편, 소리가 약함(`audio-low`) 2편 (T01 · T10). 발 위치로 다시 확인하지 않았다.
 4. **바닥 좌표** — 실측값이 없어 3차 바닥 좌표(cm)를 테이프 4점에 옮겨 씀 (`scripts/sync_floor.py`). 구역과 레인은 눈으로 그림 (`zones/store01_shoot4/`).
 5. **선반 → 전체 카메라 띠 맞추기** — `dual_eval.py calibrate` 가 시차 방식 `trajectory` · `manual` 만 받아 표본이 0개라 죽었다. 소리 방식(`audio` · `audio+chime` · `chime`)도 받게 고침 (`audio-low` 는 뺌). 표본 4005, 가운데 오차 0.026, 상관 0.97.
-6. **결제 로그 나누기** — `scripts/pos_payments.py`: 로그 시각을 영상 시각으로 옮기고 결제음과 차례로 짝지음 (소리가 로그 시각보다 2.3~2.5초 늦다). `payments.csv` 51줄 · `orders.csv` 48줄 (품목별). 영상 밖 결제는 어느 영상에도 안 넣음.
+6. **결제 로그 나누기** — `scripts/labeling/pos_payments.py`: 로그 시각을 영상 시각으로 옮기고 결제음과 차례로 짝지음 (소리가 로그 시각보다 2.3~2.5초 늦다). `payments.csv` 51줄 · `orders.csv` 48줄 (품목별). 영상 밖 결제는 어느 영상에도 안 넣음.
 7. **센서 로그 나누기** — 영상마다 `labels/store01_shoot4/sensor/<짝>.csv`, 목록 `sensor_index.csv`.
 8. **정답 초안** — `truth.csv`. 3차 정답표의 같은 이름에서 가져옴. S1 · L1 은 영상과 로그를 보고 적음.
-9. **로그끼리 맞춰 보기** — `scripts/log_balance.py`: 센서 꺼냄 - 결제 수량을 정답과 견줌. 4차에서 확인할 영상 C05 · T01 · T02 · T04.
+9. **로그끼리 맞춰 보기** — `scripts/diagnose/log_balance.py`: 센서 꺼냄 - 결제 수량을 정답과 견줌. 4차에서 확인할 영상 C05 · T01 · T02 · T04.
 10. **기록 만들기** — `dual_eval.py --shoot 4 run --record-cache` → `product_overview_items.py` → `calibrate` → `judge`. 저장분으로 다시 계산(`replay`)이 42편 모두 같은 결과.
 
 ### 판정에서 고친 것
@@ -2512,7 +2512,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
   - `fusion.sensor_kind_rule = "max"` — 카메라가 센서보다 많이 봤으면 남는 만큼 더 센다. `"sensor"` 로 바꾸면 4차 S1 을 놓쳐 (센서 35 · 센서 + 결제 37) 접음.
   - `fusion.sensor_lag_seconds = 3.0` — 센서 기록은 꺼냄보다 늦게 온다. 4차 정상 13편에서 가장 늦은 것이 2.08초.
   - `fusion.sensor_hold_visits` — 안 끝난 방문 안의 센서 기록을 따로 내보내지 않고 그 방문에 묶는다.
-- **개수를 어느 카메라에서 가져오나 (`fusion.count_source`, 회차별)** — `scripts/count_source_check.py` 로 정상 영상에서 고름. 4차 정상 13편: 선반 지도 11편 맞음, 전체 카메라 3편 맞음 → 4차는 선반 지도. 3차는 전체 카메라 그대로.
+- **개수를 어느 카메라에서 가져오나 (`fusion.count_source`, 회차별)** — `scripts/diagnose/count_source_check.py` 로 정상 영상에서 고름. 4차 정상 13편: 선반 지도 11편 맞음, 전체 카메라 3편 맞음 → 4차는 선반 지도. 3차는 전체 카메라 그대로.
 - **결제 규칙 두 가지 (결제 기록으로 판정할 때만, 3 · 4차 기본)**
   - `risk.partial_payment_alert` — 일부만 결제하면 확인 필요가 아니라 경보 (E-10).
   - `risk.share_surplus_payments` — 남는 결제(더 낸 손님의 남는 만큼 + 주인 못 찾은 결제)로 다른 손님의 모자람을 메운다 (D-13 일행 결제).
@@ -2630,8 +2630,8 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 
 ### 도구
 
-- `scripts/label_takes.py --shoot 4` — 4차 집기 라벨. 회차 경로는 `scripts/shoots.py` 에서 읽는다. `--view` 는 시차를 맞춘 두 영상을 나란히 보는 보기 전용 (센서 숨김, 저장 안 함).
-- `scripts/truth_check.py` — 정답 확인표 (`status` · `apply`). 시나리오 표와 견주고, 확인한 값만 `truth.csv` 에 넣는다.
+- `scripts/labeling/label_takes.py --shoot 4` — 4차 집기 라벨. 회차 경로는 `scripts/shoots.py` 에서 읽는다. `--view` 는 시차를 맞춘 두 영상을 나란히 보는 보기 전용 (센서 숨김, 저장 안 함).
+- `scripts/diagnose/truth_check.py` — 정답 확인표 (`status` · `apply`). 시나리오 표와 견주고, 확인한 값만 `truth.csv` 에 넣는다.
 - 센서 다시 나누기: `split_sensor_events.py "../../source/3(angle1)" --events <센서 로그> --out labels/store01_shoot4 --axis-folder "../../source/3(angle0)" --no-video-offsets`.
   시차를 바꾸면 이것과 `dual_eval.py --shoot 4 calibrate` 를 다시 돌려야 한다 (센서 시각이 시차를 뺀 값으로 저장됨).
 
@@ -2910,7 +2910,7 @@ C05 를 다시 판정하면서 조각마다 모든 짝의 점수와 바닥 좌�
 사용자: "횟수부터 세요" (내 물음 "'헷갈리는 순간은 덜 헷갈리는 카메라가 정한다'를 만들까요?"). 세기만 했다. 판정 코드는 안 바꿈.
 
 ### 만든 것
-`scripts/confusion_count.py` — 저장된 기록(사람 상자)만으로 센다. 영상 · 모델이 필요 없다. 테스트 6개 (`tests/test_confusion_count.py`).
+`scripts/diagnose/confusion_count.py` — 저장된 기록(사람 상자)만으로 센다. 영상 · 모델이 필요 없다. 테스트 6개 (`tests/test_confusion_count.py`).
 
 한 카메라가 '헷갈린다':
 - **겹침**: 두 사람의 상자가 0.5 이상 겹친다 (겹친 넓이 ÷ 작은 상자 넓이 — `fusion.swap_overlap` 과 같은 식 · 같은 값).
@@ -2965,7 +2965,7 @@ C05 를 다시 판정하면서 조각마다 모든 짝의 점수와 바닥 좌�
 
 ### 보탬 — 영상마다 (사용자 "센 횟수 각각 어떤 영상에 속하는지도 알려줘", 같은 날)
 
-`python scripts/confusion_count.py --by-pair`. 칸의 세 숫자 = 그 구간 동안 다른 카메라가 갈라 봄 / 함께 헷갈림 / 두 사람이 안 보임.
+`python scripts/diagnose/confusion_count.py --by-pair`. 칸의 세 숫자 = 그 구간 동안 다른 카메라가 갈라 봄 / 함께 헷갈림 / 두 사람이 안 보임.
 
 **2차 (`dual_eval_pose3`)**
 | 영상 | 손님 | 전체 카메라가 헷갈림 | 갈라 봄 / 함께 / 안 보임 | 선반 카메라가 헷갈림 | 갈라 봄 / 함께 / 안 보임 |
@@ -3037,7 +3037,7 @@ C05 를 다시 판정하면서 조각마다 모든 짝의 점수와 바닥 좌�
 ### 만든 것
 1. **헷갈림 구간을 장면마다 잡는 부품** `src/fusion/confusion.py` (`ConfusionWatch`). 두 카메라 모두에 단다 (`DualJudge.watch`).
    - 겹침 = 두 사람 상자가 `fusion.swap_overlap`(0.5) 이상 겹침. 합쳐짐 = 한 사람 상자가 다른 사람 상자에 덮여 사라짐 (3초까지).
-   - 세는 스크립트(`scripts/confusion_count.py`, 후속 67)와 같은 정의다.
+   - 세는 스크립트(`scripts/diagnose/confusion_count.py`, 후속 67)와 같은 정의다.
 2. **맞바뀜을 되돌릴 때 '언제부터'** (`fusion.swap_since_confusion`, `dual_eval.py` 에서 켬).
    - 전체 카메라가 **본 것**(자리 표본 · 선반 앞에 있던 사람 · 팔 뻗기 · 손에 든 상품)은 합쳐졌던 사람의 상자가 **다시 생긴 때**부터 바꿔 읽는다.
      예전: 두 화면 짝이 뒤집힌 조각의 시작부터. 4차 C05: 10.13초 → 8.87초.
@@ -3593,7 +3593,7 @@ C05 를 다시 판정하면서 조각마다 모든 짝의 점수와 바닥 좌�
 
 ### 한 일
 
-1. **선반 카메라의 모든 장면에서 상품 상자를 뽑는다** — `scripts/product_overview_items.py --camera angle0` → `<기록>/<짝>/angle0/product_items.jsonl`.
+1. **선반 카메라의 모든 장면에서 상품 상자를 뽑는다** — `scripts/products/product_overview_items.py --camera angle0` → `<기록>/<짝>/angle0/product_items.jsonl`.
    전에는 선반이 가려진 동안은 안 뽑고 쉴 때는 3장면마다 뽑아, 4차 N10-2 는 377장면 가운데 90장면쯤에만 상자가 있었다.
    물건을 따라가려면 장면마다 상자가 있어야 한다 — 검증용이 아니라 입력이다.
 2. **선반 카메라에 물건 추적기를 하나 더 둔다** (`fusion.item_tracks_detail`, `judge.items_detail`). 기준은 전체 카메라와 같다 (후속 73 — 물건의 시작과 끝은 선반).
@@ -4540,7 +4540,7 @@ N06 선반 7.11 · N08-1 선반 5.55 · N10-2 선반 5.95. 모두 **든 물건�
 ### 남긴 곳과 까닭
 
 - `labels/store01_shoot3/sensor/` · `sensor_index.csv` · `sensor_check.csv`: 팀원이 만든 라벨 기록이라 안 지웠다. 판정 · 점수 · 회귀 검사 · 분석 도구는 이제 안 읽는다.
-- `scripts/label_takes.py --compare` · `scripts/eval_lanes3.py`: 3차 센서 기록을 정답과 견주는 라벨 도구. 팀원 도구라 안 건드렸다.
+- `scripts/labeling/label_takes.py --compare` · `scripts/diagnose/eval_lanes3.py`: 3차 센서 기록을 정답과 견주는 라벨 도구. 팀원 도구라 안 건드렸다.
 - `scripts/shoot3_eval.load_sensor`: 이름에 3차가 있지만 4차 센서 로그를 읽는 함수라 그대로 쓴다.
 - 2차 `judge --sensor`: 실제 센서가 아니라 만든 가짜 센서 기록(`scripts/fake_sensor.py`)이다. 이번 일과 무관해 그대로 뒀다.
 

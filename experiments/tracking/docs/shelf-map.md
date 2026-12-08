@@ -160,8 +160,8 @@
 ```bash
 # 영상: https://www.pexels.com/video/10566654/ , https://www.pexels.com/video/10566665/ (SD 버전)
 #       data/videos/pexels/pexels_<ID>.mp4 로 저장
-python scripts/shelf_demo.py --video data/videos/pexels/pexels_10566654.mp4 --shelf 0.05,0.25,0.70,0.97
-python scripts/shelf_demo.py --video data/videos/pexels/pexels_10566665.mp4 --shelf 0.22,0.45,0.60,0.92
+python scripts/legacy/shelf_demo.py --video data/videos/pexels/pexels_10566654.mp4 --shelf 0.05,0.25,0.70,0.97
+python scripts/legacy/shelf_demo.py --video data/videos/pexels/pexels_10566665.mp4 --shelf 0.22,0.45,0.60,0.92
 ```
 결과 이미지(변화 전/후, 사라진 자리 빨간 상자)는 `outputs/shelf_demo/` 에 저장된다.
 
@@ -179,14 +179,14 @@ python run_tracking.py --source data/videos/pexels/pexels_10566665.mp4 --zones <
 
 ### 돌린 방법
 
-처음부터 다시 돌리지 않았다 (한 시간이 넘는다). 평가 저장분에서 선반 카메라의 물건 탐지만 새 모델로 다시 뽑아 넣고(`scripts/product_shelf_cache.py`, 장면 15,853장 · 약 1시간),
+처음부터 다시 돌리지 않았다 (한 시간이 넘는다). 평가 저장분에서 선반 카메라의 물건 탐지만 새 모델로 다시 뽑아 넣고(`scripts/products/product_shelf_cache.py`, 장면 15,853장 · 약 1시간),
 나머지(사람 · 추적 · 신원 · 손 뻗기 · 칸 그림 비교)는 저장분 그대로 다시 계산했다 (`docs/replay-cache.md`).
 
 ```bash
 M=training/products/handoff/products-model-v2/yolov8n_1280_v2.pt
-python scripts/product_shelf_cache.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prodcache
+python scripts/products/product_shelf_cache.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prodcache
 python scripts/dual_eval.py --shoot 3 replay --from dual_eval_shoot3_prodcache --out dual_eval_shoot3_prod --set shelves.model_path=$M
-python scripts/product_shelf_report.py dual_eval_shoot3 dual_eval_shoot3_prod --rows --judge
+python scripts/products/product_shelf_report.py dual_eval_shoot3 dual_eval_shoot3_prod --rows --judge
 ```
 
 ### 선반 지도가 센 것 (사람 정답 `takes.csv` 와 견줌 — 3차 39편, 꺼냄 66 · 되돌림 8)
@@ -258,8 +258,8 @@ python scripts/product_shelf_report.py dual_eval_shoot3 dual_eval_shoot3_prod --
 **보기만 한다 — 판정에는 안 들어간다.** 점수는 그대로다.
 
 ```bash
-python scripts/product_overview_items.py --model training/products/handoff/products-model-v2/yolov8n_1280_v2.pt --from dual_eval_shoot3 --out dual_eval_shoot3_prod
-python scripts/product_overview_items.py --report --out dual_eval_shoot3_prod          # 사람 정답과 견줘 센다
+python scripts/products/product_overview_items.py --model training/products/handoff/products-model-v2/yolov8n_1280_v2.pt --from dual_eval_shoot3 --out dual_eval_shoot3_prod
+python scripts/products/product_overview_items.py --report --out dual_eval_shoot3_prod          # 사람 정답과 견줘 센다
 ```
 
 - 3차 39편, 처리한 장면 전부(4장에 1장 = 초당 15장) 14,406장. 이 컴퓨터(CPU)에서 한 장에 0.19초, 모두 45분쯤.
@@ -297,7 +297,7 @@ python scripts/product_overview_items.py --report --out dual_eval_shoot3_prod   
 전체 카메라는 동과루 줄을 옆에서 봐서 3개가 나란히 보인다 — 선반 자리 안의 상자를 종류별로 세고, 영상의 처음 개수 - 끝 개수를 정답(꺼냄 - 되돌림)과 견줬다.
 
 ```bash
-python scripts/product_overview_items.py --count --out dual_eval_shoot3_prod
+python scripts/products/product_overview_items.py --count --out dual_eval_shoot3_prod
 ```
 
 세는 법: 같은 종류의 상자가 많이 겹치면(IoU 0.4 이상) 하나로 치고, 0.6초 넘게 그대로인 개수만 본다. 새로 탐지하지 않는다 (남겨 둔 기록을 읽는다).
@@ -335,7 +335,7 @@ python scripts/product_overview_items.py --count --out dual_eval_shoot3_prod
 기본은 꺼져 있다 (`fusion.overview_count`). 코드는 `src/fusion/overview_count.py`.
 
 ```bash
-python scripts/product_overview_items.py --visits --out dual_eval_shoot3_prod            # 방문마다 세어 정답과 견줌
+python scripts/products/product_overview_items.py --visits --out dual_eval_shoot3_prod            # 방문마다 세어 정답과 견줌
 python scripts/dual_eval.py --shoot 3 judge --out dual_eval_shoot3_prod --set fusion.overview_count=true   # 판정에 넣어 채점
 ```
 
@@ -565,14 +565,14 @@ python scripts/dual_eval.py --shoot 3 judge --out dual_eval_shoot3_prod \
 ```bash
 # 가. 예전 기록의 저장분에서 선반 물건 탐지만 바꾸기 (지금 기록을 만든 길, 십여 분)
 M=training/products/handoff/products-model-v2/yolov8n_1280_v2.pt
-python scripts/product_shelf_cache.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prodcache
+python scripts/products/product_shelf_cache.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prodcache
 python scripts/dual_eval.py --shoot 3 replay --from dual_eval_shoot3_prodcache --out dual_eval_shoot3_prod
-python scripts/product_overview_items.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prod    # 전체 카메라 상품
+python scripts/products/product_overview_items.py --model $M --from dual_eval_shoot3 --out dual_eval_shoot3_prod    # 전체 카메라 상품
 # 저장분도 기본 기록 폴더에 둔다 (regress.py --replay 가 여기서 읽는다): <prodcache>/<짝>/cache → <prod>/<짝>/cache
 
 # 나. 영상에서 처음부터 (한 시간 넘음)
 python scripts/dual_eval.py --shoot 3 run --record-cache
-python scripts/product_overview_items.py --model $M --from dual_eval_shoot3_prod --out dual_eval_shoot3_prod
+python scripts/products/product_overview_items.py --model $M --from dual_eval_shoot3_prod --out dual_eval_shoot3_prod
 ```
 
 `run` 은 상품 모델 파일이 없으면 그 자리에서 멈춘다. 전체 카메라 상품 기록이 없는 짝은 판정이 실패로 적힌다 (조용히 예전 방식으로 돌아가지 않는다).

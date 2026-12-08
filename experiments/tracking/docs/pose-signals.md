@@ -238,10 +238,10 @@ python run_tracking.py ... --signal raise   # 손 높이 (국소화 개선)
 ### 주의 — 라벨은 특정 실행의 person_id 에 묶여 있다
 
 detector 를 바꾸면 person_id 가 밀린다. 실제로 yolo → yolo-pose 에서 P4·P5 가 P5·P6 이 됐다.
-`scripts/remap_identities.py` 가 bbox 겹침으로 대응표를 만든다.
+`scripts/legacy/remap_identities.py` 가 bbox 겹침으로 대응표를 만든다.
 
 ```bash
-python scripts/remap_identities.py outputs/take-base/identities.jsonl outputs/pose-base/identities.jsonl
+python scripts/legacy/remap_identities.py outputs/take-base/identities.jsonl outputs/pose-base/identities.jsonl
 ```
 
 **이 취약성은 구조적이다.** 라벨을 person_id 가 아니라

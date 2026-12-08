@@ -1,4 +1,4 @@
-"""상품 모델을 선반 지도에 끼워 보는 도구 (scripts/product_shelf_cache.py · product_shelf_report.py) — 영상 · 모델을 안 읽는 부분."""
+"""상품 모델을 선반 지도에 끼워 보는 도구 (scripts/products/product_shelf_cache.py · product_shelf_report.py) — 영상 · 모델을 안 읽는 부분."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import product_shelf_cache as pc  # noqa: E402
-import product_shelf_report as pr  # noqa: E402
+from scripts.products import product_shelf_cache as pc  # noqa: E402
+from scripts.products import product_shelf_report as pr  # noqa: E402
 
 OLD = {"conf": 0.05, "idle_every": 3, "ignore": ["person"], "imgsz": 1280, "log_items": True, "map_score": 0.15,
        "model_path": "yolov8n.pt", "stable_seconds": 0.6, "weak_presence": 0.3}

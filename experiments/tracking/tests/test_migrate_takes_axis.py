@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import migrate_takes_axis as M  # noqa: E402
+from scripts.legacy import migrate_takes_axis as M  # noqa: E402
 
 TAKES = ("pair,seq,time_sec,lane,action,qty,checked_by,note\n"
          "C01,1,6.55,L1,take,1,h,\n"

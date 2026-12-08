@@ -41,7 +41,7 @@
 ## 절도 영상 시험 — 설정은 그대로, 구역만 옮김
 
 정상 영상과 절도 영상 사이에 **카메라가 91px 옮겨지고 0.8° 돌아가 있었다**(첫 장면 배경 특징점으로 잼).
-그래서 구역을 그대로 쓸 수 없어, 배경만 보고 카메라 이동을 재서 구역을 옮기는 도구를 만들었다(`scripts/transfer_zones.py`).
+그래서 구역을 그대로 쓸 수 없어, 배경만 보고 카메라 이동을 재서 구역을 옮기는 도구를 만들었다(`scripts/legacy/transfer_zones.py`).
 
 | 영상 | 행동 판정 | 최종 | |
 |---|---|---|---|
@@ -82,7 +82,7 @@
 python run_tracking.py --source ../../source/N01.mp4 --zones zones/store01_N.yaml \
     --shelf "shelf1=0.02,0.70,0.45,0.88@shelf" --pay-by-dwell --panel   # (1차 때는 결제 CSV 를 썼다 — 지금은 계산대 체류 규칙)
 # 절도 영상 (시험) — 구역은 배경으로 옮김
-python scripts/transfer_zones.py --ref ../../source/N01.mp4 --target ../../source/T01.mp4 \
+python scripts/legacy/transfer_zones.py --ref ../../source/N01.mp4 --target ../../source/T01.mp4 \
     --zones zones/store01_N.yaml --shelf 0.02,0.70,0.45,0.88 --out zones/store01_T01.yaml
 python run_tracking.py --source ../../source/T01.mp4 --zones zones/store01_T01.yaml \
     --shelf "shelf1=0.000,0.698,0.412,0.890@shelf" --panel
@@ -101,7 +101,7 @@ python run_tracking.py --source ../../source/T01.mp4 --zones zones/store01_T01.y
 **결제 기록**: 결제 시스템 기록이 없어, 프로그램이 찾은 계산대 체류 구간을 1초 장면표와 대조해(13편 모두 일치) 체류마다 1개 결제를 넣었다.
 계산대에 안 간 정상 손님은 '집은 것 없음'으로 본다.
 
-**평가 도구** `scripts/store_eval.py`: run(영상 실행·기록) → pay(계산대 체류) → judge(저장된 기록으로 판정만, 몇 초).
+**평가 도구** `scripts/legacy/store_eval.py`: run(영상 실행·기록) → pay(계산대 체류) → judge(저장된 기록으로 판정만, 몇 초).
 물건 탐지 결과를 남겨(`--shelf-log`) 선반 설정을 바꿔도 영상을 다시 안 읽는다. 1080p 를 CPU 로 돌려 2장에 1장만 처리했다.
 
 ## 정상 영상으로 고친 것 (보정)

@@ -104,7 +104,7 @@ class IdentityConfig:
     """살아 있는 track 에서 몇 초마다 사진을 한 장 더 모을지. 템플릿 갱신과 '나중에 합치기'의 증거가 된다.
 
     0.5 인 이유: 같은 5초라도 0.5초 간격 10장(88%)이 1초 간격 5장(80%)보다 같은 사람을 잘 잇는다
-    (MERL train 실측, scripts/identity_calibration.py). 연속 프레임은 자세가 같아 도움이 안 되고,
+    (MERL train 실측, scripts/legacy/identity_calibration.py). 연속 프레임은 자세가 같아 도움이 안 되고,
     간격을 두면서 장수를 늘려야 잡음이 상쇄된다.
     """
 
@@ -597,7 +597,7 @@ class FusionConfig:
     그 반직선까지의 거리를 잰다 — 발이 어디인지는 몰라도 그 줄 위 어딘가인 것은 맞다. 바닥 좌표가 아예 없는 표본만 띠 위치로 대신한다."""
     max_floor_gap_cm: float = 60.0
     """position_mode "floor": 두 카메라가 본 발의 바닥 위 거리가 이만큼이면 위치 점수 0. 외형이 없으면 절반(30cm) 안이어야 짝이 맺힌다.
-    정상(N) 한 명 영상에서 같은 사람의 두 카메라 발 거리 분포로 정한다 (scripts/link_diagnose.py --shoot 3 fit)."""
+    정상(N) 한 명 영상에서 같은 사람의 두 카메라 발 거리 분포로 정한다 (scripts/diagnose/link_diagnose.py --shoot 3 fit)."""
     ray_slack_cm: float = 25.0
     """position_mode "floor": 한쪽이라도 발이 가려 반직선으로 견준 표본은 이 거리 안이면 '같은 자리'(거리 0)로 본다.
     반직선까지의 거리는 그만큼의 차이를 가를 정밀도가 없다 — 정상 한 명 영상에서 같은 사람인데도 중앙 15cm·90% 24cm 가 나온다
@@ -879,7 +879,7 @@ class FusionConfig:
     개수는 그대로 두고, 그 카메라가 그 손님의 물건을 다시 보면 같은 물건으로 본다 (든 채 선반 앞에 머문 것이 '놓음 → 다시 집음'으로
     읽혀 1개가 느는 것을 막는다). 선반 카메라의 사람은 두 화면 짝(linker)으로 손님에게 잇는다.
     detail_step 에 선반 카메라의 상품 상자(products)가 **모든 장면**에서 들어와야 한다 (선반 지도는 가려진 장면을 건너뛴다 — 따로 찾는다:
-    scripts/product_overview_items.py --camera angle0). 기본 꺼짐 (3 · 4차는 scripts/dual_eval.py 가 켠다 — 그 기록이 없는 짝은 전체 카메라만)."""
+    scripts/products/product_overview_items.py --camera angle0). 기본 꺼짐 (3 · 4차는 scripts/dual_eval.py 가 켠다 — 그 기록이 없는 짝은 전체 카메라만)."""
     overview_instant_near_seconds: float = 2.0
     """overview_instant: 손에서 처음 보기 전 이 시간 안에 선반 앞(바닥의 선반 구역)에 있던 사람만 센다 — 들고 들어온 손님 · 계산대에서 건네받은
     일행을 뺀다. 그 앞의 손-칸 접촉도 이 시간만큼 이 '든 것'이 대신한다 (같은 집기를 두 번 세지 않게). 정상 영상으로 고른 값이 아니다."""

@@ -33,7 +33,7 @@
 
 결과: labels/store01_dual/payments.csv  (3차: --shoot 3 → labels/store01_shoot3/payments.csv)
 
-3차 촬영(2026-11-11)은 바코드 삑 소리로 만든 초안(scripts/beep_payments.py, checked_by=beep-draft)을 검증한다.
+3차 촬영(2026-11-11)은 바코드 삑 소리로 만든 초안(scripts/labeling/beep_payments.py, checked_by=beep-draft)을 검증한다.
     python scripts/label_payments.py --shoot 3            # 초안·빈 짝부터 차례로
     g / h   다음 / 이전 표시(라벨·삑 소리) 시각으로 이동    v   이 짝 확인 완료 (checked_by 를 --by 이름으로)
 3차 전체 카메라는 장면을 빠뜨리는 영상(VFR)이라 시각은 장면 번호가 아니라 실제 장면 시각으로 잰다.
@@ -77,7 +77,7 @@ OUT = LABELS / "payments.csv"
 BEEPS = LABELS / "beeps.csv"
 SHOOT = 2
 DRAFT_BY = "beep-draft"
-"""scripts/beep_payments.py 가 만든 초안 줄의 checked_by. 사람이 확인하면 이름으로 바뀐다."""
+"""scripts/labeling/beep_payments.py 가 만든 초안 줄의 checked_by. 사람이 확인하면 이름으로 바뀐다."""
 FIELDS = ("pair", "attempt", "time_sec", "items", "result", "checked_by", "note")
 RESULTS = ("paid", "failed", "incomplete", "cancelled", "none")
 

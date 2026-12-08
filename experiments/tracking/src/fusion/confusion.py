@@ -6,7 +6,7 @@
           그 사람이 다시 보이거나 merged_max_ms 가 지날 때까지 (4차 C05: 두 사람이 상자 하나가 됐다)
 
 번호가 실제로 틀렸는지는 모른다 — 틀릴 수 있는 구간을 알려 줄 뿐이다. 무엇을 할지는 판정(DualJudge)이 정한다.
-세는 스크립트(scripts/confusion_count.py)와 같은 정의다. 스크립트는 끝까지 본 뒤 1초보다 짧게 산 번호를 빼지만 여기는 못 뺀다.
+세는 스크립트(scripts/diagnose/confusion_count.py)와 같은 정의다. 스크립트는 끝까지 본 뒤 1초보다 짧게 산 번호를 빼지만 여기는 못 뺀다.
 """
 
 from __future__ import annotations

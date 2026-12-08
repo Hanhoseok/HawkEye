@@ -1,4 +1,4 @@
-"""Roboflow(COCO) 상품 데이터셋을 우리 YOLO 모양으로 바꾸기 (scripts/product_coco.py)."""
+"""Roboflow(COCO) 상품 데이터셋을 우리 YOLO 모양으로 바꾸기 (scripts/products/product_coco.py)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import product_coco as pc  # noqa: E402
+from scripts.products import product_coco as pc  # noqa: E402
 
 NAMES = {0: "cantata", 1: "donggwaru", 2: "applecider"}
 CATS = [{"id": 0, "name": "labeling"}, {"id": 1, "name": "apple soda"}, {"id": 2, "name": "cantata"}, {"id": 3, "name": "donggwaru"}]

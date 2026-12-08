@@ -45,7 +45,7 @@ class FakeDetector:
         ]
 
 
-@pytest.mark.skipif(not SAMPLE.exists(), reason="합성 영상이 없습니다. scripts/make_sample_video.py 먼저 실행")
+@pytest.mark.skipif(not SAMPLE.exists(), reason="합성 영상이 없습니다. scripts/legacy/make_sample_video.py 먼저 실행")
 def test_pipeline_keeps_track_ids(tmp_path):
     config = AppConfig()
     config.video.source = str(SAMPLE)

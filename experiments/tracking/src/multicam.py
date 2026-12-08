@@ -117,7 +117,7 @@ class MultiCameraPipeline:
         # 실시간에서 붙이는 것 (후속 87) — 없으면 예전 그대로 돈다.
         self.product_detector = None
         """상품 모델. 있으면 두 카메라의 모든 장면에서 상품 상자를 찾아 판정에 넘긴다 (든 사람 · 임시 개수 · 물건 장부).
-        녹화본 판정은 이 상자를 미리 만든 product_items.jsonl 에서 읽는다 (scripts/product_overview_items.py) — 같은 모양."""
+        녹화본 판정은 이 상자를 미리 만든 product_items.jsonl 에서 읽는다 (scripts/products/product_overview_items.py) — 같은 모양."""
         self.sensor_feed = None
         """서버 센서 기록 (src/inputs/live_feeds.LiveSensorFeed) — 장면마다 새 기록을 판정에 넣는다."""
         self.payment_feed = None
@@ -352,7 +352,7 @@ class MultiCameraPipeline:
 
 
 LIVE_PRODUCT_IMGSZ, LIVE_PRODUCT_CONF = 1280, 0.1
-"""실시간에 찾는 상품 상자의 탐지 설정 — 녹화본 기록을 만들 때와 같게 (scripts/product_overview_items.py 의 --imgsz · --conf 기본값)."""
+"""실시간에 찾는 상품 상자의 탐지 설정 — 녹화본 기록을 만들 때와 같게 (scripts/products/product_overview_items.py 의 --imgsz · --conf 기본값)."""
 
 
 def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, build_tracker, build_embedder,

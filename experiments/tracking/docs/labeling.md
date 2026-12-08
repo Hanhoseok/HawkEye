@@ -57,7 +57,7 @@ BROWSE 가 있으면 오탐을 두 종류로 나눌 수 있다.
 ## 3. 어떻게 찍는가
 
 ```bash
-python scripts/label_actions.py data/videos/store-aisle-detection.mp4 \
+python scripts/legacy/label_actions.py data/videos/store-aisle-detection.mp4 \
     --identities outputs/take-base/identities.jsonl \
     --out labels/store-aisle.csv
 ```
@@ -90,10 +90,10 @@ person_id,action,start_frame,end_frame,start_sec,end_sec
 
 ```bash
 # 현재 설정 평가
-python scripts/eval_takes.py labels/store-aisle.csv --takes outputs/take-base/take_candidates.jsonl
+python scripts/diagnose/eval_takes.py labels/store-aisle.csv --takes outputs/take-base/take_candidates.jsonl
 
 # 임계값을 스윕하며 최적점 찾기 (재추론 없이 초 단위) — 2026-11-21 지움 (머묾 기준값 훑기였다, 후속 60)
-python scripts/eval_takes.py labels/store-aisle.csv \
+python scripts/diagnose/eval_takes.py labels/store-aisle.csv \
     --identities outputs/take-base/identities.jsonl --fps 59.9 --sweep
 ```
 

@@ -140,5 +140,5 @@ python run_tracking.py --source data/videos/store-aisle-detection.mp4 --tracker 
   --start-frame 1200 --stride 2 --tracker-fps 30 --max-frames 200 \
   --lost-buffer 90 --reid-proximity 1.0 --reid-appearance 0.5 --out-dir outputs/botsort-fixed
 
-python scripts/analyze_observations.py outputs/botsort-fixed/observations.jsonl --min-frames 10
+python scripts/legacy/analyze_observations.py outputs/botsort-fixed/observations.jsonl --min-frames 10
 ```

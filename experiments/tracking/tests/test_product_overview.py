@@ -1,4 +1,4 @@
-"""전체 카메라에서 찾은 상품 (scripts/product_overview_items.py) — 영상 · 모델을 안 읽는 부분."""
+"""전체 카메라에서 찾은 상품 (scripts/products/product_overview_items.py) — 영상 · 모델을 안 읽는 부분."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import product_overview_items as po  # noqa: E402
+from scripts.products import product_overview_items as po  # noqa: E402
 import review_export as rx  # noqa: E402
 
 TIMES = [i * 1000 / 60 for i in range(2000)]          # 초당 60장 영상의 장면 시각

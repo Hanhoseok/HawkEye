@@ -1,4 +1,4 @@
-"""바닥 통일 검증(scripts/floor_check.py) — 줄눈 어긋남 재기와 발목 바닥 좌표. 영상·기록 없이 만든 그림으로 시험한다."""
+"""바닥 통일 검증(scripts/diagnose/floor_check.py) — 줄눈 어긋남 재기와 발목 바닥 좌표. 영상·기록 없이 만든 그림으로 시험한다."""
 
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import floor_check as F  # noqa: E402
+from scripts.diagnose import floor_check as F  # noqa: E402
 from src.zones.floor import FloorMap  # noqa: E402
 
 

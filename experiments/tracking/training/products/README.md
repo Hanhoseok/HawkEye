@@ -103,7 +103,7 @@ yolo detect val model=handoff/<이름>/best.pt data=dataset/data.yaml split=test
 
 ## 데이터 설명
 
-- 출처: 3차 촬영 영상에서 뽑은 장면을 Roboflow 로 찍은 것. `scripts/product_coco.py` 로 이 모양으로 바꿨다 (`--publish` 가 이 폴더의 `dataset/` 을 만든다).
+- 출처: 3차 촬영 영상에서 뽑은 장면을 Roboflow 로 찍은 것. `scripts/products/product_coco.py` 로 이 모양으로 바꿨다 (`--publish` 가 이 폴더의 `dataset/` 을 만든다).
 - 종류: `0 cantata`(칸타타 — 빨간 뚜껑 병 캔) · `1 donggwaru`(동과루 — 흰 캔) · `2 applecider`(애플사이다 — 노란 캔).
 - 그림 이름: `<영상>_<카메라>_rf<순번>.jpg`. `angle0` = 선반 카메라, `angle1` = 전체 카메라. 전부 1920×1080.
 - 라벨: YOLO 형식 (`종류 가운데x 가운데y 가로 세로`, 0~1). 빈 파일 = 상품이 없는 그림 (37장).

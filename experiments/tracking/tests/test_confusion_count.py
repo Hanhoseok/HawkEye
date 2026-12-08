@@ -1,11 +1,11 @@
-"""scripts/confusion_count.py — 한 카메라가 사람을 헷갈린 구간을 세는 규칙."""
+"""scripts/diagnose/confusion_count.py — 한 카메라가 사람을 헷갈린 구간을 세는 규칙."""
 
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import confusion_count as cc  # noqa: E402
+from scripts.diagnose import confusion_count as cc  # noqa: E402
 
 LEFT, RIGHT, BOTH = (0, 0, 100, 300), (200, 0, 300, 300), (40, 0, 300, 300)
 

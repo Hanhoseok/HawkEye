@@ -9,7 +9,7 @@
         --only "N*,T1"   짝 이름 패턴     --detail-off  선반 카메라 없이 (전체 카메라만, 1-2 기준선)
         --sensor          가짜 센서 기록(labels/store01_dual/fake_sensor/<짝>.csv)을 함께 (1-6)
         --payments        계산대 체류 대신 결제 라벨(<라벨 폴더>/payments.csv)을 결제 기록으로 (E-13).
-                          3차는 바코드 삑 소리 초안(scripts/beep_payments.py)을 label_payments.py --shoot 3 으로 확인한 것
+                          3차는 바코드 삑 소리 초안(scripts/labeling/beep_payments.py)을 label_payments.py --shoot 3 으로 확인한 것
 
 기준값은 정상(N) 영상으로 정하고 고정한 뒤 절도(T)·복합(C)으로 채점한다 (1차 촬영과 같은 방식).
 영상은 저장소 밖 ../../source/1(angle0)·1(angle1).
@@ -70,7 +70,7 @@ JUDGE_FILE: Path | None = ROOT / "configs" / JUDGE_FILES[2]
 OVERRIDES: list[str] = []
 OVERVIEW_IDENTITY: dict = {}
 """전체 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
-전체 카메라에만 시험할 때 쓴다 (scripts/identity_hold.py)."""
+전체 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
 OVERVIEW_POSE = False
 OVERVIEW_DETECTOR = "yolo-pose"   # 발목 발 점에 관절이 필요 (2026-11-09 채택). 그 전 기본은 "yolo"
 SHOOT = 2
@@ -470,7 +470,7 @@ OBSERVATION_FILES = ("identities.jsonl", "take_candidates.jsonl", "identity_merg
                      "slot_changes.jsonl", "shelf_items.jsonl", "consistency.jsonl")
 """카메라 폴더에 관찰 층이 쓰는 기록 — replay 가 시작 전에 지운다(이전 실행 것이 남아 섞이지 않게)."""
 OVERVIEW_PRODUCT_FILES = ("product_items.jsonl", "product_items.meta.json")
-"""전체 카메라에서 찾은 상품 (scripts/product_overview_items.py 가 angle1 폴더에 쓴다). replay 는 저장분 폴더의 것을 그대로 가져온다."""
+"""전체 카메라에서 찾은 상품 (scripts/products/product_overview_items.py 가 angle1 폴더에 쓴다). replay 는 저장분 폴더의 것을 그대로 가져온다."""
 
 
 def run_pair(pair: str, base: AppConfig, out: Path, *, record: bool = False, replay_from: Path | None = None) -> str:
@@ -722,7 +722,7 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
         else:
             # 판정 · 최종 개수는 이 기록이 없어도 같다 (3 · 4차에서 잼) — 방문이 끝나기 전의 임시 개수만 전체 카메라 것으로 남는다
             print(f"  {pair}: 선반 카메라 상품 기록 없음 — 손에 든 것은 전체 카메라만으로 센다 "
-                  "(만들기: scripts/product_overview_items.py --camera angle0)")
+                  "(만들기: scripts/products/product_overview_items.py --camera angle0)")
     if use_detail:
         from src.shelf.slot_diff import SlotChange
         for r in log.slot_changes:
@@ -787,16 +787,16 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
 
 
 def overview_products(pair: str, camera: str = "angle1") -> dict[int, list]:
-    """전체 카메라 장면 번호 → 그 장면의 상품 상자 (scripts/product_overview_items.py 가 만든 angle1/product_items.jsonl).
+    """전체 카메라 장면 번호 → 그 장면의 상품 상자 (scripts/products/product_overview_items.py 가 만든 angle1/product_items.jsonl).
     fusion.overview_count 를 켰을 때만 읽는다. 없으면 그 짝은 실패로 적힌다 — 조용히 선반 지도 개수로 돌아가지 않게.
     camera="angle0" 이면 선반 카메라의 모든 장면 기록 (같은 스크립트의 --camera angle0, fusion.item_tracks_detail 이 읽는다)."""
     path = OUT / pair / camera / "product_items.jsonl"
     if camera == "angle0" and not path.exists():
         raise FileNotFoundError(f"{pair}: angle0/product_items.jsonl 없음 — 선반 카메라의 모든 장면 상품 기록은 "
-                                "scripts/product_overview_items.py --camera angle0 으로 만든다")
+                                "scripts/products/product_overview_items.py --camera angle0 으로 만든다")
     if not path.exists():
         raise FileNotFoundError(f"{pair}: angle1/product_items.jsonl 없음 — fusion.overview_count (3차 기본) 는 "
-                                "scripts/product_overview_items.py 로 전체 카메라 상품을 찾아 둔 기록에서만. "
+                                "scripts/products/product_overview_items.py 로 전체 카메라 상품을 찾아 둔 기록에서만. "
                                 "예전 기록(일반 탐지 모델)을 판정하려면 --set fusion.overview_count=false "
                                 "--set fusion.overview_owner=false")
     return {r["frame"]: r["items"] for r in PairLog._jsonl(path)}

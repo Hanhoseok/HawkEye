@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 import dual_eval as DE  # noqa: E402
-import pos_payments as PP  # noqa: E402
+from scripts.labeling import pos_payments as PP  # noqa: E402
 import shoot3_eval as S3  # noqa: E402
 import shoot3_zones as Z  # noqa: E402
 import shoots  # noqa: E402

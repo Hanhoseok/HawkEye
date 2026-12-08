@@ -1,4 +1,4 @@
-"""두 화면 짝 진단(scripts/link_diagnose.py) 의 '맞는 짝' 기준 — 기록 없이 만든 조각으로 시험한다."""
+"""두 화면 짝 진단(scripts/diagnose/link_diagnose.py) 의 '맞는 짝' 기준 — 기록 없이 만든 조각으로 시험한다."""
 
 import sys
 from pathlib import Path
@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import link_diagnose as L  # noqa: E402
+from scripts.diagnose import link_diagnose as L  # noqa: E402
 
 
 def cand(o, fgap, pgap=None, n_point=0, n_all=8):

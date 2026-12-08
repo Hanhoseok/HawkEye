@@ -18,7 +18,7 @@
 | 선반 물건 개수 | 선반 정면이 보임, 물건 **3개 이상이 하나씩** 탐지됨, 물건 크기 **32px 이상**(모델 입력 기준, 원본보다 크게 치지 않음) | 한 줄 진열·띄워 놓음, 같은 종류 여러 개, 되돌려놓기, 두 사람 | 언제 어느 자리에서 몇 개가 빠졌고/다시 놓였고, 누가 했는지 |
 | 개수 세기 통합 | 위 '선반 물건' + 사람이 선반에 닿는 장면 | 출구·계산대 | 손님별 최종 개수 |
 
-## 자동 거름망 — `scripts/screen_videos.py`
+## 자동 거름망 — `scripts/legacy/screen_videos.py`
 
 영상마다 고르게 뽑은 장면(기본 24장)에서 사람 크기, **자리 잡은 물건**(장면 절반 이상 같은 자리에 탐지된 것) 수와 크기,
 사람이 물건 영역에 닿은 장면 비율을 재고 1차 등급을 매긴다. 영상마다 확인용 사진(물건 초록, 사람 파랑)도 만든다.
@@ -127,9 +127,9 @@ S-9·S-10 은 기존 촬영 계획(`filming-guide.md`)의 출구·계산대 장�
 ## 재현
 
 ```bash
-python scripts/screen_videos.py data/videos --out outputs/screening/local.csv
-python scripts/screen_videos.py data/ucf_crime/Shoplifting --frames 16 --out outputs/screening/ucf.csv
-python scripts/screen_videos.py data/merl/Videos_MERL_Shopping_Dataset --frames 12 --no-sheets --out outputs/screening/merl.csv
+python scripts/legacy/screen_videos.py data/videos --out outputs/screening/local.csv
+python scripts/legacy/screen_videos.py data/ucf_crime/Shoplifting --frames 16 --out outputs/screening/ucf.csv
+python scripts/legacy/screen_videos.py data/merl/Videos_MERL_Shopping_Dataset --frames 12 --no-sheets --out outputs/screening/merl.csv
 # 선반 개수 (10566653): 구역 파일에 SHELF 구역 detergent_shelf 가 있어야 집기 동작도 나온다
 python run_tracking.py --source data/videos/pexels/pexels_10566653.mp4 --zones <구역 파일> --stride 2 \
     --shelf "shelf1=0.45,0.62,0.72,0.95@detergent_shelf"

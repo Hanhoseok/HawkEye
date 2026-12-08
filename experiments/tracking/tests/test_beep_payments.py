@@ -1,8 +1,8 @@
-"""3차 결제 초안 (scripts/beep_payments.py) — 삑 소리 찾기·계산 묶기·시나리오 규칙, 3차 라벨 경로."""
+"""3차 결제 초안 (scripts/labeling/beep_payments.py) — 삑 소리 찾기·계산 묶기·시나리오 규칙, 3차 라벨 경로."""
 import numpy as np
 import pytest
 
-import scripts.beep_payments as B
+from scripts.labeling import beep_payments as B
 import scripts.label_payments as L
 from scripts.label_payments import PaymentLabel
 
