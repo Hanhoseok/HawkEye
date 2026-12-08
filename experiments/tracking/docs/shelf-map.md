@@ -643,7 +643,7 @@ python scripts/dual_eval.py --shoot 3 judge --out dual_eval_shoot3 \
 - 같은 사람 · 같은 종류는 한 번만 센다.
 - 그 앞 2초의 손-칸 접촉(선반 카메라)은 이 '든 것'이 대신한다 (같은 집기를 두 번 안 센다).
 - **바꾸기**: 그 시간을 덮는 선반 방문이 끝나면 먼저 센 것을 지우고 방문의 개수 · 주인으로 바꾼다. 최종 판정은 전과 같다.
-- 3차 기본으로 켰다 (`scripts/dual_eval.py` `use_product_records`). 코드 기본은 꺼짐 (2차는 상품용 모델이 없어 못 쓴다).
+- 3차 기본으로 켰다 (`src/core/profile.py` 의 상품 모델 기록 규칙 — 처음에는 `scripts/dual_eval.py` `use_product_records`). 코드 기본은 꺼짐 (2차는 상품용 모델이 없어 못 쓴다).
 
 자리: `src/fusion/overview_count.py` `HolderTracker.fresh`, `src/fusion/judge.py` `_count_held` · `_settle_held`, `src/risk/customers.py` `HeldItem` · `add_held` · `drop_held`.
 

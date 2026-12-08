@@ -99,7 +99,7 @@ def test_live_inputs_use_the_shoots_trusted_lanes_when_none_given():
     def setup(shoot, sensor=True, lanes=None):
         cfg = SimpleNamespace(fusion=SimpleNamespace(sensor_kinds=dict(shoots.LANE_KIND)), risk=SimpleNamespace())
         DE.set_profile(shoot)
-        return DE.live_inputs(cfg, sensor, False, lanes), set(cfg.fusion.sensor_kinds)
+        return DE.use_inputs(cfg, sensor, False, lanes), set(cfg.fusion.sensor_kinds)
 
     def fed(used):
         """세 레인의 꺼냄 기록 가운데 센서 입력을 지나는 레인."""

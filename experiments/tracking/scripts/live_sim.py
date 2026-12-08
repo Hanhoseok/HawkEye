@@ -241,7 +241,7 @@ def main() -> int:
         if args.device:
             cfg.detector.device = args.device
             cfg.tracker.reid.device = args.device
-        used_lanes = dual_eval.live_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
+        used_lanes = dual_eval.use_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
         skip = {"angle1": max(0.0, offset), "angle0": max(0.0, -offset)}
         times = {}
         if args.shoot >= 3:

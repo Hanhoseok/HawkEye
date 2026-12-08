@@ -76,9 +76,9 @@ def test_pair_zone_files_are_left_alone_when_nothing_changed(tmp_path):
 # ---------------------------------------------------------------------- 견줘 보기 (같은 회차의 다른 기록)
 
 def test_shoot3_reads_the_product_model_records_like_the_judge_script():
-    import dual_eval as de
-    assert PROFILES[3].records == de.ROOT / "outputs" / de.RECORDS[3] and de.RECORDS[3] == "dual_eval_shoot3_prod"
-    assert PROFILES[2].records == de.ROOT / "outputs" / de.RECORDS[2]
+    import shoots
+    assert PROFILES[3].records == shoots.records(3) and shoots.RECORDS[3] == "dual_eval_shoot3_prod"
+    assert PROFILES[2].records == shoots.records(2)
     assert PROFILES[3].overrides == () and PROFILES[3].can_tune           # 3차 기본 판정 값은 판정 코드(dual_config)에 있다
 
 
@@ -276,9 +276,9 @@ def test_shoot5_view_judges_like_the_score_script():
     import shoots
     five = PROFILES[5]
     assert five.shoot == 5 and views_of(5) == [5] and five.out == PROFILES[4].out.with_name("shoot5")
-    assert five.records == de.ROOT / "outputs" / de.RECORDS[5] and five.labels == shoots.get(5).labels
+    assert five.records == shoots.records(5) and five.labels == shoots.get(5).labels
     assert five.sensor_lanes == tuple(shoots.get(5).sensor_lanes) == ("L1", "L2", "L3") and five.payments
-    assert five.judge_file.name == de.JUDGE_FILES[5]
+    assert five.judge_file == shoots.judge_file(5)
     assert not five.can_add and not five.can_tune          # 수치 조정은 사용자가 켜기로 정할 때까지 끔
     assert five.overrides == () and five.note
 

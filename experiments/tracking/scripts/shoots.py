@@ -1,7 +1,11 @@
-"""촬영 회차별 경로 · 값 — 3차부터 (두 카메라 모두 <짝>.mp4, area_setting 장면 기준 구역, 영상마다 카메라 맞추기).
+"""촬영 회차별 경로 · 값 — 한 곳.
 
-3 · 4 · 5차는 같은 매장 · 같은 방식이고 카메라 자리와 날짜만 다르다. 회차마다 달라지는 것(영상 폴더 · 구역 폴더 · 라벨 폴더 ·
-바닥 표시)을 여기 한 곳에 둔다. 2차(1(angle*), 이름 규칙이 다름)는 scripts/sync_pair.py 가 따로 다룬다.
+회차마다 달라지는 것 (영상 폴더 · 구역 폴더 · 라벨 폴더 · 기준 기록 · 바닥 표시 · 그 카메라 자리에 맞춘 값) 을 여기에 둔다.
+판정 규칙 값은 여기가 아니라 `src/core/profile.py` — 이 파일은 그 규칙에 넘길 '자리 값' (site) 만 준다.
+
+3 · 4 · 5차 (SHOOTS) 는 같은 매장 · 같은 방식이고 카메라 자리와 날짜만 다르다: 두 카메라 모두 <짝>.mp4, area_setting 장면 기준 구역,
+영상마다 카메라 맞추기, 상품 모델 기록. 2차는 옛 방식이다 (구역 고정 · 일반 탐지 모델 기록 · 영상 이름 규칙이 달라
+scripts/sync_pair.py 가 따로 읽는다) — 경로만 아래 FIRST_DUAL 에 둔다.
 
     3차 2026-11-11  source/2(angle0) · 2(angle1)   바닥 표시 = 노란 메모지 4장 (64×74cm 로 가정)
     4차 2026-11-19  source/3(angle0) · 3(angle1)   바닥 표시 = 흰 테이프 4장. 실측값이 없어 3차 바닥 좌표로 옮겨 씀
@@ -11,13 +15,21 @@
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.core.profile import Site  # noqa: E402
+
 SOURCE = ROOT.parent.parent / "source"
 LANE_KIND = {"L1": "cantata", "L2": "donggwaru", "L3": "applecider"}
 """센서 레인 → 그 레인의 상품 종류 (상품 탐지 모델의 이름). 3차 · 4차 진열이 같다."""
+UNIT_G = {"card": 45.0, "bottle": 520.0, "box": 160.0}
+"""무게 센서 칸 → 물건 하나 무게 가정값 (실측 아님). 2차의 가짜 센서 기록 (scripts/fake_sensor.py) 만 무게로 온다."""
 NO_SENSOR = "센서 로그는 4 · 5차에만 해당한다 — {shoot}차는 센서 없이 판정한다 (사용자 2026-11-27, 후속 84)"
 
 
@@ -103,8 +115,49 @@ SHOOTS = {
 }
 LATEST = max(SHOOTS)
 
+FIRST_DUAL = 2
+"""2차 — 두 카메라로 찍은 첫 회차. 옛 방식이라 SHOOTS 에 없다 (구역 고정 · 일반 탐지 모델 기록)."""
+RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4", 5: "dual_eval_shoot5"}
+"""회차의 기준 기록 폴더 (outputs/ 아래) — 평가 · 회귀 검사 · 분석 도구가 이것을 읽는다.
+3차부터는 상품 모델 기록이다 (후속 56). 일반 탐지 모델로 만든 3차의 옛 기록은 outputs/dual_eval_shoot3."""
+ALL = tuple(sorted(RECORDS))
+"""평가할 수 있는 회차 (2차 포함)."""
+
 
 def get(number: int) -> Shoot:
     if number not in SHOOTS:
         raise ValueError(f"촬영 회차 {number} 는 없다 — {sorted(SHOOTS)} 중 하나")
     return SHOOTS[number]
+
+
+def per_clip(number: int) -> bool:
+    """3차부터의 방식인가: 영상마다 구역을 옮기고 · 실제 장면 시각을 읽고 · 상품 모델 기록을 쓴다."""
+    return number in SHOOTS
+
+
+def zones(number: int) -> Path:
+    """그 회차의 기본 구역 폴더 (floor.yaml · angle0.yaml)."""
+    return SHOOTS[number].zones if per_clip(number) else ROOT / "zones" / "store01_dual"
+
+
+def labels(number: int) -> Path:
+    """그 회차의 라벨 폴더 (정답표 · 시차 · 결제 · 센서)."""
+    return SHOOTS[number].labels if per_clip(number) else ROOT / "labels" / "store01_dual"
+
+
+def records(number: int) -> Path:
+    """그 회차의 기준 기록 폴더."""
+    return ROOT / "outputs" / RECORDS[number]
+
+
+def judge_file(number: int) -> Path:
+    """분석 도구의 수치 조정에서 적용한 판정 값 — 그 촬영의 카메라 자리에 맞춘 것이라 회차마다 따로 둔다."""
+    return ROOT / "configs" / f"{labels(number).name}_judge.yaml"
+
+
+def site(number: int) -> Site:
+    """판정 규칙 (src/core/profile.py) 에 넘길 그 회차의 자리 값."""
+    if not per_clip(number):
+        return Site(products=False, sensor_unit_g=UNIT_G)
+    s = SHOOTS[number]
+    return Site(products=True, count_source=s.count_source, top_merge=s.top_merge, lane_kind=LANE_KIND, sensor_unit_g=UNIT_G)

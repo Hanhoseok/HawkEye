@@ -163,13 +163,18 @@ def test_shoot3_judges_with_the_product_records_and_counts_held_items_at_once():
     import dual_eval as D
     from src.core.config import AppConfig
 
+    import shoots
+    from src.core import profile
+
     cfg = AppConfig()
-    assert not cfg.fusion.overview_count and not cfg.fusion.overview_owner and not cfg.fusion.overview_instant   # 코드 기본 (2차)
-    D.use_product_records(cfg)
-    assert cfg.shelves.model_path == D.PRODUCT_MODEL
+    profile.apply_rules(cfg, shoots.site(2))
+    assert not cfg.fusion.overview_count and not cfg.fusion.overview_owner and not cfg.fusion.overview_instant   # 2차: 상품 모델 기록이 없다
+    profile.apply_rules(cfg, shoots.site(3))
+    assert cfg.shelves.model_path == profile.PRODUCT_MODEL
     assert cfg.fusion.overview_count and cfg.fusion.overview_owner and cfg.fusion.overview_instant
-    assert D.RECORDS == {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4",
-                         5: "dual_eval_shoot5"}   # 4 · 5차도 상품 모델 기록
+    assert shoots.RECORDS == {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4",
+                              5: "dual_eval_shoot5"}   # 4 · 5차도 상품 모델 기록
+    assert D.OUT.parent == shoots.records(3).parent
 
 
 def test_missing_model_names_the_file_that_is_not_there(tmp_path):

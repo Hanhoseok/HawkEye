@@ -1,23 +1,25 @@
-"""2차 촬영(두 각도 38쌍) 평가 — 카메라 2대 파이프라인 (docs/multiview-design.md §6 1-2~1-6).
+"""두 카메라 판정의 평가 — 촬영 회차의 영상을 돌려 기록하고, 저장된 기록으로 판정 · 채점한다.
 
-    python scripts/dual_eval.py run        # 짝마다 두 카메라를 돌려 기록 (시차 0 으로 — 시차는 judge 에서 반영)
-    python scripts/dual_eval.py sync       # 두 화면의 손님 위치 변화로 짝마다 시차 추정 → labels/store01_dual/sync.csv
-    python scripts/dual_eval.py calibrate  # 정상(N) 영상으로 선반 카메라 x → 선반 앞 띠 위치 변환을 맞춤 → angle0.yaml
-    python scripts/dual_eval.py judge      # 저장된 기록으로 합치기·판정만 다시 (몇 초)
-    python scripts/dual_eval.py --shoot 3 run|calibrate|judge   # 3차 촬영 (source/2(angle*), 영상별 구역·실제 장면 시각 — scripts/shoot3_eval.py)
-    python scripts/dual_eval.py --shoot 4 run|calibrate|judge   # 4차 촬영 (source/3(angle*), 3차와 같은 방식 — 회차별 경로는 scripts/shoots.py)
-        --only "N*,T1"   짝 이름 패턴     --detail-off  선반 카메라 없이 (전체 카메라만, 1-2 기준선)
-        --sensor          가짜 센서 기록(labels/store01_dual/fake_sensor/<짝>.csv)을 함께 (1-6)
-        --payments        계산대 체류 대신 결제 라벨(<라벨 폴더>/payments.csv)을 결제 기록으로 (E-13).
-                          3차는 바코드 삑 소리 초안(scripts/labeling/beep_payments.py)을 label_payments.py --shoot 3 으로 확인한 것
+    python scripts/dual_eval.py --shoot 5 run        # 짝마다 두 카메라를 돌려 기록 (시차는 judge 에서 반영)
+    python scripts/dual_eval.py --shoot 5 judge      # 저장된 기록으로 합치기 · 판정만 다시 (몇 초)
+    python scripts/dual_eval.py --shoot 5 replay --from <기록> --out <새 폴더>   # 저장분으로 관찰 층을 영상 없이 다시 계산
+    python scripts/dual_eval.py --shoot 5 calibrate  # 정상(N) 영상으로 진열대 카메라 x → 선반 앞 띠 위치 변환을 맞춤
+    python scripts/dual_eval.py sync                 # (2차) 두 화면의 손님 위치 변화로 짝마다 시차 추정
+        --only "N*,T1"   짝 이름 패턴     --detail-off  진열대 카메라 없이 (매장 카메라만)
+        --sensor          센서 로그를 함께 (4 · 5차: labels/<회차>/sensor/<짝>.csv, 2차: 가짜 센서 기록)
+        --payments        계산대 체류 대신 결제 기록 (labels/<회차>/payments.csv) 을 결제로
 
-기준값은 정상(N) 영상으로 정하고 고정한 뒤 절도(T)·복합(C)으로 채점한다 (1차 촬영과 같은 방식).
-영상은 저장소 밖 ../../source/1(angle0)·1(angle1).
+이 파일에 있는 것은 **돌리기 · 기록 읽기 · 채점** 이다. 다른 것은 여기에 없다:
 
-채점 (2026-11-10, limitations A-15): 정답은 정답표(labels/store01_dual/truth.csv)의 expected 를 읽는다 — 짝 이름 첫 글자가 아니다
-(C2 는 복합 세트지만 미결제 이탈). 판정이 하나도 안 나온 짝은 '판정 없음'으로 따로 센다. 정상 짝은 HIGH_RISK 가 없으면 맞음이라
-판정 없음도 맞음에 들어가는데, 그 수를 함께 찍어 CLEAR 까지 간 것과 구분한다. 손님이 돌아와 판정이 바뀐 경우(E-15)를 보려고
-'손님별 마지막 판정' 기준 점수도 함께 낸다.
+    판정 규칙 값          src/core/profile.py
+    회차별 경로 · 자리 값   scripts/shoots.py
+    영상별 구역 · 장면 시각  scripts/pair_setup.py (3차부터)
+
+회차 (--shoot, 기본 2) 는 모듈 값 SHOOT · OUT · ZONES · LABELS 에 든다 — set_profile 로 바꾼다. 한 번에 한 회차만 돈다.
+
+채점 (한계 A-15): 정답은 정답표 (labels/<회차>/truth.csv) 의 expected 를 읽는다 — 짝 이름 첫 글자가 아니다. 정답표에 없는 짝만
+이름 첫 글자 (T = 절도) 로 대신한다. 판정이 하나도 안 나온 짝은 '판정 없음' 으로 따로 센다. 손님이 돌아와 판정이 바뀐 경우
+(한계 E-15) 를 보려고 '손님별 마지막 판정' 기준 점수도 함께 낸다.
 """
 
 from __future__ import annotations
@@ -38,7 +40,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from src.core.config import AppConfig, CameraConfig, InteractionConfig, apply_judge_overrides  # noqa: E402
+from src.core import profile  # noqa: E402
+from src.core.config import AppConfig, CameraConfig, apply_judge_overrides  # noqa: E402
 from src.core.types import Frame, RiskLevel, TakeCandidate  # noqa: E402
 from src.fusion.judge import DualJudge  # noqa: E402
 from src.fusion.shelf_events import TimeAxis, load_sensor_events  # noqa: E402
@@ -51,65 +54,51 @@ from src.zones.floor import FloorMap, FloorZoneMap, detail_floor_map, shelf_imag
 import shoots  # noqa: E402
 import sync_pair  # noqa: E402
 
-OUT = ROOT / "outputs" / "dual_eval_pose3"
-"""기본 기록 — 전체 카메라 관절 모델 + 발목 발 점 + 사용자 구역(2026-11-09 채택). 그 전 기본은 dual_eval_edgegap (기존 탐지 모델·상자 발 점)."""
-ZONES = ROOT / "zones" / "store01_dual"
-LABELS = ROOT / "labels" / "store01_dual"
-STRIDE = {"angle1": 4, "angle0": 2}
-RECORDS = {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4", 5: "dual_eval_shoot5"}
-"""회차의 기본 실행 기록 (outputs/ 아래) — 회귀 검사 기준 · 분석 도구의 회차 보기가 이것을 읽는다.
-3차는 **상품 모델 기록**이다 (후속 56, 2026-11-20 사용자 결정): 최종 판정은 상품 모델 기록 + 센서 로그 + 결제 로그로 낸다.
-일반 탐지 모델로 만든 예전 기준 기록은 outputs/dual_eval_shoot3 (상품 모델 기록을 만드는 재료로 남아 있다)."""
-PRODUCT_MODEL = "training/products/handoff/products-model-v2/yolov8n_1280_v2.pt"
-"""3차 상품 탐지 모델 (2차 yolov8n, 3종). 저장소에 없다 (handoff/ 는 올리지 않는다) — 기록을 새로 만들 때만 필요하고 판정(judge)에는 필요 없다."""
-JUDGE_FILES = {2: "store01_dual_judge.yaml", 3: "store01_shoot3_judge.yaml", 4: "store01_shoot4_judge.yaml",
-               5: "store01_shoot5_judge.yaml"}
-JUDGE_FILE: Path | None = ROOT / "configs" / JUDGE_FILES[2]
-"""분석 도구의 '수치 조정'에서 적용한 판정 값 (절.키: 값). 없으면 코드의 기본 그대로. None 이면 읽지 않는다.
-촬영 회차마다 파일이 다르다 (set_profile)."""
+SHOOT = shoots.FIRST_DUAL
+"""촬영 회차 — set_profile 로 바꾼다."""
+OUT = shoots.records(SHOOT)
+"""기록 폴더. 기본은 그 회차의 기준 기록 (shoots.RECORDS), --out 으로 바꾼다."""
+ZONES = shoots.zones(SHOOT)
+LABELS = shoots.labels(SHOOT)
+JUDGE_FILE: Path | None = shoots.judge_file(SHOOT)
+"""분석 도구의 '수치 조정' 에서 적용한 판정 값 (절.키: 값). 없으면 규칙 값 그대로. None 이면 읽지 않는다."""
 OVERRIDES: list[str] = []
-OVERVIEW_IDENTITY: dict = {}
-"""전체 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
-전체 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
-OVERVIEW_POSE = False
-OVERVIEW_DETECTOR = "yolo-pose"   # 발목 발 점에 관절이 필요 (2026-11-09 채택). 그 전 기본은 "yolo"
-SHOOT = 2
-"""촬영 회차. 3 이상이면 set_profile 이 경로를 바꾸고, 영상별 구역·실제 장면 시각·카메라 움직임을 되돌린 선반 카메라 위치를 쓴다.
-4차(2026-11-19)는 3차와 같은 방식이다 — 코드의 'SHOOT >= 3' 갈래를 함께 탄다."""
+"""이번 실행만 바꾸는 값 (--set 절.키=값)."""
+SENSOR_LANES: tuple[str, ...] | None = None
+"""--sensor 에서 쓸 레인 (None = 그 회차의 믿는 레인, shoots.Shoot.sensor_lanes). --sensor-lanes L1,L2"""
 _PAIR_ZONES: dict[str, Path] = {}
 PAIR_ERRORS = (KeyError, ValueError, FileNotFoundError)
-"""3차에서 한 짝만 실패로 기록하고 넘어갈 오류 (카메라 맞추기 없음·장면 수 불일치·파일 없음). 2차는 그대로 멈춘다."""
-SENSOR_LANES: tuple[str, ...] | None = None
-"""--sensor 에서 쓸 레인 (None = 그 회차의 shoots.Shoot.sensor_lanes — 4차 L1,L2 · 5차 L1~L3). --sensor-lanes L1,L2"""
-SENSOR_LAG_S = 3.0
-"""4차 --sensor: 센서 기록이 꺼냄보다 늦게 오는 시간 (fusion.sensor_lag_seconds). 정상(N) 영상에서 쟀다 — 그 종류를 꺼낸 선반 방문이
-끝난 뒤에 온 센서 기록의 가장 큰 늦음이 4차 2.1초(N04). 센서 시각이 초 단위라 1초를 더해 3초.
-(고를 때는 3차 센서 기록도 함께 봤다 — 3차 1.8초(N11). 센서 로그는 4차에만 해당해 3차는 이제 센서로 판정하지 않는다, 후속 84.)"""
-TENTATIVE = 0.0   # 전체 카메라 임시 신원 시간 (identity.tentative_seconds, C-11) — 0 이면 끔
-"""전체 카메라 팔 뻗기를 판정에 넣음 (--overview-pose). 관절 모델 자체는 OVERVIEW_DETECTOR 가 정한다."""
-EDGE_SIDES = {"angle1": ["left", "right", "bottom"], "angle0": ["left", "top", "right"]}
-"""가장자리 규칙을 적용할 변 — 화각 때문에 늘 잘리는 변(전체 카메라 위쪽 머리, 선반 카메라 아래쪽 발)은 뺀다 (C-18)."""
-"""60FPS 전체 카메라는 4장에 1장, 30FPS 선반 카메라는 2장에 1장 — 둘 다 초당 15장."""
+"""한 짝만 실패로 기록하고 넘어갈 오류 (카메라 맞추기 없음 · 장면 수 불일치 · 파일 없음). 2차는 그대로 멈춘다."""
+
+# 아래는 옛 방식과 견줄 때만 바꾸는 값이다 — 기본값이 최종 판정이다.
+STRIDE = dict(profile.STRIDE)
+EDGE_SIDES = {cam: list(sides) for cam, sides in profile.EDGE_SIDES.items()}
+"""--all-edges 가 네 변 모두로 바꾼다 (한계 C-18 비교용)."""
+OVERVIEW_DETECTOR = profile.OVERVIEW_DETECTOR
+"""--overview-detector yolo = 2026-11-08 까지의 기본 (관절 없음)."""
+OVERVIEW_POSE = False
+"""매장 카메라 팔 뻗기를 판정에 넣음 (--overview-pose, 한계 D-19)."""
+OVERVIEW_IDENTITY: dict = {}
+"""매장 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
+매장 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
+TENTATIVE = 0.0
+"""매장 카메라 임시 신원 시간 (--tentative, identity.tentative_seconds, 한계 C-11) — 0 이면 끔."""
+
+
+def per_clip() -> bool:
+    """지금 회차가 3차부터의 방식인가 (shoots.per_clip): 영상마다 구역을 옮기고 · 실제 장면 시각을 읽고 · 한 짝이 실패해도 넘어간다."""
+    return shoots.per_clip(SHOOT)
 
 
 def set_profile(shoot: int) -> None:
-    """촬영 회차별 경로. 2 는 지금까지 그대로."""
+    """촬영 회차를 바꾼다 — 기록 · 구역 · 라벨 · 적용한 값의 경로가 그 회차 것이 된다 (scripts/shoots.py)."""
     global SHOOT, OUT, ZONES, LABELS, JUDGE_FILE
     SHOOT = shoot
     _PAIR_ZONES.clear()
-    if shoot >= 3:
+    OUT, ZONES, LABELS, JUDGE_FILE = shoots.records(shoot), shoots.zones(shoot), shoots.labels(shoot), shoots.judge_file(shoot)
+    if per_clip():
         import shoot3_eval
-        import shoots
-
-        OUT = ROOT / "outputs" / RECORDS[shoot]
-        ZONES, LABELS = shoots.get(shoot).zones, shoots.get(shoot).labels
         shoot3_eval.set_shoot(shoot)   # 카메라 맞추기 표(register.csv)도 그 회차 것으로
-    else:
-        OUT = ROOT / "outputs" / RECORDS[2]
-        ZONES = ROOT / "zones" / "store01_dual"
-        LABELS = ROOT / "labels" / "store01_dual"
-    # 수치 조정에서 적용한 값은 그 촬영의 카메라 자리에 맞춘 것 — 회차마다 따로 둔다 (2026-11-13)
-    JUDGE_FILE = ROOT / "configs" / JUDGE_FILES[shoot if shoot >= 3 else 2]
 
 
 BASE_PAIR = "_base"
@@ -143,7 +132,7 @@ def _live_h() -> tuple:
 def zones_dir(pair: str) -> Path:
     """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다.
     BASE_PAIR (실시간 카메라) 는 LIVE_H 만큼 옮긴 구역."""
-    if SHOOT < 3:
+    if not per_clip():
         return ZONES
     if pair not in _PAIR_ZONES:
         import shoot3_eval
@@ -154,7 +143,7 @@ def zones_dir(pair: str) -> Path:
 
 def detail_point_for(pair: str):
     """3차: 선반 카메라 사람 위치를 area_setting 좌표로 (band_map 입력). 2차: None (상자 가운데 x 그대로)."""
-    if SHOOT < 3:
+    if not per_clip():
         return None
     import shoot3_eval
     if pair == BASE_PAIR:
@@ -274,36 +263,15 @@ def pairs(pattern: str | None) -> list[str]:
 _UNSET = object()
 
 
-def use_product_records(cfg: AppConfig) -> None:
-    """3차 기본: 상품 모델 기록으로 판정한다 (후속 56). 까닭은 dual_config 의 3차 갈래 설명."""
-    cfg.shelves.model_path = PRODUCT_MODEL
-    cfg.fusion.overview_count = cfg.fusion.overview_owner = True
-    cfg.fusion.hold_per_run = True   # 든 구간마다 따진다 — 선반 밖에서 시작한 든 구간은 버린다 (후속 72)
-    cfg.fusion.item_tracks = True   # 손에 든 것을 물건 단위로 센다 — 선반에서 나온 상자만 상품이다 (후속 73). 켜면 위 hold_per_run 대신 이것
-    cfg.fusion.item_tracks_detail = True   # 선반 카메라의 상품 상자도 같은 기준으로 따라가 같은 장부에 넣는다 (후속 74).
-    # 선반 카메라의 모든 장면 상품 기록 (product_overview_items.py --camera angle0) 이 없는 짝은 전체 카메라만으로 센다 (judge 가 알림)
-    cfg.fusion.overview_instant = True   # 손에 든 것을 보면 바로 센다 (후속 59) — 방문이 끝나면 그 개수 · 주인으로 바뀐다
-    cfg.fusion.holder_over_owner = True   # 주인을 정한 방문도 다른 손님이 먼저 든 상품은 그 손님에게 나눈다 (후속 71, 4차 C12)
-    cfg.fusion.handover = True   # 손님끼리 건넨 것을 장부에 넣는다 (후속 70) — 든 손님이 경보, 건넨 손님은 확인 필요
-
-
-def live_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> tuple[str, ...] | None:
-    """실시간 경로(live_sim · live_run)의 센서 · 결제 설정 — judge_pair 가 --sensor · --payments 로 하는 것과 같게 (후속 87).
-    센서를 안 쓰는 레인의 종류는 카메라가 센다. 결제 기록이 들어오면 계산대 체류 규칙을 끄고, 3차부터는 남는 결제 나누기 · 모자란 결제 경보를 켠다.
-    lanes 가 None 이면 judge_pair 처럼 그 회차의 믿는 레인 (shoots.Shoot.sensor_lanes) — 못 믿는 레인까지 넣으면 fusion.sensor_other_agree 가
-    그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는다 (후속 89).
-    **쓴 레인을 돌려준다 — 센서 입력(LiveSensorFeed)에도 이 값을 넘겨야 한다.** 판정 설정에서 뺀 레인의 기록이 입력으로 들어오면
-    그 종류는 카메라 개수에 센서 개수가 더해져 두 번 세어진다 (Codex 코드 리뷰 R1)."""
-    if lanes is None and SHOOT in shoots.SHOOTS:
+def use_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, ...] | None = None) -> tuple[str, ...] | None:
+    """센서 로그 · 결제 로그를 쓰는지에 따른 설정 (profile.apply_inputs) — 평가 (judge_pair) 와 실시간 (live_sim · live_run) 이 함께 쓴다.
+    lanes 가 None 이면 그 회차의 믿는 레인 (shoots.Shoot.sensor_lanes).
+    **쓴 레인을 돌려준다 — 센서 입력 (LiveSensorFeed) 에도 이 값을 넘겨야 한다.** 판정 설정에서 뺀 레인의 기록이 입력으로 들어오면
+    그 종류는 카메라 개수에 센서 개수가 더해져 두 번 세어진다."""
+    if lanes is None and per_clip():
         lanes = shoots.get(SHOOT).sensor_lanes
-    cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
-                               if sensor and (lanes is None or lane in lanes)}
-    if payments:
-        cfg.risk.payment_mode = "feed"
-        if SHOOT >= 3:
-            for key in ("share_surplus_payments", "partial_payment_alert"):
-                if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
-                    setattr(cfg.risk, key, True)
+    profile.apply_inputs(cfg, shoots.site(SHOOT), sensor=sensor, payments=payments, lanes=lanes,
+                         keep=frozenset(o.split("=")[0].strip() for o in OVERRIDES))
     return lanes
 
 
@@ -330,73 +298,16 @@ def copy_overview_products(source: Path, out: Path) -> list[str]:
 
 
 def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_UNSET, overrides=_UNSET) -> AppConfig:
-    """judge_file·overrides 를 안 주면 모듈 값(JUDGE_FILE·OVERRIDES)을 쓴다. 주면 그 값으로만 — 모듈 값을 건드리지 않고
-    '적용한 값 없이'·'--set 없이' 설정을 보고 싶을 때 (분석 도구의 수치 조정)."""
+    """그 짝을 돌릴 설정: 규칙 값 (src/core/profile.py) + 그 회차의 자리 값 + 그 짝의 영상 · 구역 + 적용한 값 + --set.
+    judge_file · overrides 를 안 주면 모듈 값 (JUDGE_FILE · OVERRIDES) 을 쓴다. 주면 그 값으로만 — 모듈 값을 건드리지 않고
+    '적용한 값 없이' · '--set 없이' 설정을 보고 싶을 때 (분석 도구의 수치 조정)."""
     judge_file = JUDGE_FILE if judge_file is _UNSET else judge_file
     overrides = OVERRIDES if overrides is _UNSET else overrides
     cfg = deepcopy(base)
-    # 끊겼다 되살아난 추적 번호는 다시 판정 (C-22) — 가장자리 변과 함께 켜면 손님 수 36→38/38, 판정 변화 없음
-    # (2026-11-04 3차 비교). --set identity.track_gap_recheck_seconds=0 으로 끌 수 있다.
-    cfg.identity.track_gap_recheck_seconds = 1.0
-    # 바닥 구역 판단의 발 점 = 발목 (B-15, 2026-11-09 채택) — 사용자가 실제 바닥 자리에 맞춰 그린 구역과 짝.
-    # 관절이 없는 예전 기록은 상자 아래 가운데로 대신한다. --set zones.foot_point=bbox 로 예전 방식.
-    cfg.zones.foot_point = "ankle"
-    # 직전 짝 가산점은 바로 앞 조각의 짝에게만 (후속 44, 2026-11-14) — 선반 카메라에서 몇 초 사라졌다 돌아온 번호가
-    # 사라지기 전의 짝을 붙들던 것. 3차 C15 1조각이 고쳐지고 2차 38쌍은 달라지는 조각 0.
-    cfg.fusion.keep_bonus_recent_only = True
-    # 3차: 선반 카메라에도 바닥 지도가 있다 → 두 화면 짝을 바닥 위 거리로 (후속 39, 2026-11-13).
-    # 39쌍에서 끊김 23 → 2번, 다른 사람과 맺힘은 그대로. --set fusion.position_mode=band 로 예전 방식(띠 한 줄).
-    # 3차: 매장 안 바닥을 밟은 근거가 있는 신원만 짝 후보 (후속 43, 2026-11-13) — 창가 겉옷·가방의 가짜 사람 상자가 손님의 짝을
-    # 가로채던 3조각이 0 으로, 짝 바뀜 13 → 7번, 판정은 그대로. --set fusion.link_customers_only=false 로 끈다.
-    # 2차에서는 안 켠다: 띠 위치로 잇는 2차는 막 들어온 손님의 짝 6조각을 잃었다 (판정은 그대로 31/38).
-    # 3차: 이미 신원이 있는 상자와 포개진 상자에는 새 신원을 만들지 않고 보류하되, 두 상자의 관절이 멀면(다른 사람) 보류하지 않는다
-    # (후속 45·46, 2026-11-14). 한 사람이 가려지며 상자가 둘로 나오는 3차 자리에서 손님 수 38 → 39/39(C03), 손님 아닌 번호와 맺힌 짝 3 → 0,
-    # 판정 점수 그대로. 관절 기준 0.5 는 정상 영상에서 고름(같은 사람 0.17 이하 · 다른 상자 0.91 이상).
-    # 2차에서는 안 켠다: 해는 없지만(관절을 보면 C15 가 안 틀려진다) 이득도 없다. --set identity.nested_hold_overlap=0 으로 끈다.
-    if SHOOT >= 3:
-        cfg.fusion.position_mode = "floor"
-        cfg.fusion.link_customers_only = True
-        cfg.identity.nested_hold_overlap, cfg.identity.nested_pose_gap = 0.7, 0.5
-        # 3차: 기준은 상품 모델 기록이다 (후속 56, 2026-11-20 사용자 결정 — 최종 판정은 상품 모델 기록 + 센서 로그 + 결제 로그).
-        #  - 선반 물건 탐지 = 상품 모델. 일반 탐지 모델은 이 상품들을 못 봐 선반 지도가 대부분 '변화 없음'이었다 (개수 맞은 영상 7 → 34 / 39, 후속 50).
-        #  - 선반 방문의 개수 = 전체 카메라가 센 상품 개수 (후속 54), 주인을 못 정한 방문의 주인 = 그 상품을 먼저 든 사람 (후속 55).
-        # 전체 카메라의 '선반 앞 머묾'은 2차 · 3차 모두 판정에 없다 (후속 58 — 상품 · 관절 인식 전의 임시 근거라 코드를 지웠다).
-        # 2차에는 상품용 모델이 없어 개수 · 든 사람을 못 켠다 — 그래서 2차 T9 를 놓친다 (32 → 31, 한계 D-1).
-        use_product_records(cfg)
-        # 센서를 쓰는 판정(--sensor)은 종류별로 합친다 (후속 61, D-24): 센서 레인의 종류는 센서 개수만, 센서 없는 종류(애플사이다)는 카메라 개수.
-        # 쓰는 레인만 남기는 것은 judge_pair 가 한다 (--sensor 가 없으면 비운다). 센서는 꺼낸 뒤 늦게 적는다 — 늦음은 정상(N) 영상에서 쟀다.
-        cfg.fusion.sensor_kinds = dict(shoots.LANE_KIND)
-        # max 규칙의 예외 둘 (후속 89, 5차): 센서가 기록한 방문에서 개수 쓰는 카메라가 센서보다 더 본 것을 다른 카메라와 맞춰 본다.
-        #  - sensor_other_agree: 센서와 다른 카메라가 종류마다 같은 순변화면 더 본 것을 안 셈 (4차 1 N04 · 5차 12 방문)
-        #  - sensor_kind_swap: 센서가 B 를, 카메라가 A 를 더 봤고 다른 카메라는 A 를 안 봤으면 같은 물건 (4차 0 · 5차 3 방문)
-        # 센서 기록이 없으면(놓침일 수 있음 — 4차 S1) 예전 max 그대로. --set fusion.sensor_other_agree=false 등으로 끈다.
-        cfg.fusion.sensor_other_agree = True
-        cfg.fusion.sensor_kind_swap = True
-        # 센서 기록이 온 순간 그 개수를 장부에 먼저 넣는다 (후속 95) — 선반 방문이 끝나면 방문의 개수 · 주인으로 바뀐다.
-        # 센서를 안 쓰는 판정(--sensor 없음)은 sensor_kinds 가 비어 아무것도 안 한다.
-        cfg.fusion.sensor_instant = True
-        # 센서 레인에 그 레인의 상품이 아닌 것이 놓이면 그 놓음의 종류는 카메라로, 손님은 확인 필요 (후속 96)
-        cfg.fusion.lane_kind_check = True
-        cfg.fusion.shelf_kind_check = True     # 선반 물품 종류 검사 (후속 97) — 선반 카메라의 모든 장면 상품 기록이 있는 짝에서만 돈다
-        cfg.fusion.count_source = shoots.get(SHOOT).count_source   # 개수를 어느 카메라에서 — 카메라 자리마다 다르다 (3차 전체 카메라, 4차 선반 지도)
-        cfg.fusion.sensor_lag_seconds = SENSOR_LAG_S
-        cfg.fusion.slot_evidence = False   # 상품 모델이 진열 상품을 다 안다 — 칸 그림 비교는 방문에 안 붙인다 (후속 61, 4차 C16)
-        cfg.shelves.top_merge = shoots.get(SHOOT).top_merge   # 선반 지도의 상자 묶기 — 카메라 자리마다 (4차만 켬, run · replay 에만 듣는다)
-    # 한 장면에 같은 신원은 상자 하나만 — 둘이 겹치면 그 신원의 평균 외형과 더 닮은 상자가 지키고 나머지는 다시 판정 (후속 48, 2026-11-16).
-    # 3차 T09: 창가 그림 상자의 신원을 문 앞 손님이 받아 가 창가 상자가 손님으로 그려지던 것 — 0.27초 뒤 창가 상자가 신원을 되찾고 손님은 새 신원.
-    # 같은 신원 두 상자 장면 3차 92 → 0 · 2차 1 → 0, 판정 점수·손님 수 그대로. 기준값 없는 규칙. --set identity.one_box_per_identity=false 로 끈다.
-    cfg.identity.one_box_per_identity = True
-    # 전체 카메라가 두 사람의 번호를 뒤바꿔 붙인 것을 선반 카메라로 알아채 되돌린다 (후속 49, 2026-11-16, C-26).
-    # 선반 카메라 두 사람의 짝이 서로 맞바뀌고 · 그 무렵 전체 카메라 두 상자는 겹쳤고 · 선반 카메라 두 상자는 떨어져 있었을 때만.
-    # 3차 39쌍·2차 38쌍에서 걸린 곳은 3차 C20 16.1초 한 곳. --set fusion.swap_repair=false 로 끈다.
-    cfg.fusion.swap_repair = True
-    # 맞바뀜을 되돌릴 때 전체 카메라가 본 것은 '헷갈리기 시작한 구간에서 번호가 바뀐 때'부터 바꿔 읽고, 헷갈린 장면의 '든 사람'은
-    # 적지 않는다 (후속 68, 4차 C05). 판정 점수 2 · 3 · 4차 그대로. --set fusion.swap_since_confusion=false 로 끈다.
-    cfg.fusion.swap_since_confusion = True
-    # 전체 카메라에서 합쳐졌던 사람의 상자가 다시 생긴 순간, 선반 카메라의 앞뒤 순서로 번호가 바뀌었는지 바로 묻는다 (후속 69, 2단계).
-    # 선반 카메라 바닥 지도가 있는 3 · 4차에서만 일한다. 걸린 곳: 4차 C05 8.87초, C06 7.20 · 7.93초. --set fusion.swap_ask_detail=false 로 끈다.
-    cfg.fusion.swap_ask_detail = True
-    _apply_set(cfg, overrides, early=True)   # 아래에서 이 값을 베껴 쓰는 설정(선반 카메라 손 뻗기 등)에도 반영되게 먼저 한 번
+    profile.apply_rules(cfg, shoots.site(SHOOT))
+    if OVERVIEW_POSE:
+        cfg.fusion.overview_reach_seconds = 0.3   # 진열대 카메라 손-칸 접촉과 같은 기준에서 시작
+    _apply_set(cfg, overrides, early=True)   # 아래에서 이 값을 베껴 쓰는 설정 (진열대 카메라 손 뻗기) 에도 반영되게 먼저 한 번
     video, ref = sync_pair.pair_files(pair, SHOOT)
     zdir = zones_dir(pair)
     cfg.cameras = [
@@ -406,33 +317,9 @@ def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_
         CameraConfig("angle0", str(video), "detail", str(zdir / "angle0.yaml"), offset_ms, STRIDE["angle0"], "yolo-pose",
                      {"edge_sides": EDGE_SIDES["angle0"]}),
     ]
-    # 선반 카메라 손 뻗기 = 손목이 칸(SHELF 구역) 안에 0.3초 이상 (설계 M-6). 기준값은 N 으로 다시 본다.
-    cfg.detail_interaction = InteractionConfig(**{**cfg.interaction.__dict__, "signal": "hand",
-                                                  "min_seconds": 0.3, "hand_conf": 0.3})
-    cfg.risk.payment_mode = "dwell"   # 결제 기록 없음: 계산대 체류 = 결제 (사용자 확인 규칙)
-    # 매장 안 바닥(선반 앞·계산대·통로)에 1초 이상 들어온 사람만 손님 — 문 앞·창밖 행인·입장 순간 겹친 상자 제외 (C-20)
-    cfg.risk.inside_zones, cfg.risk.inside_seconds = ["shelf", "counter", "aisle"], 1.0
-    # 문 구역 안이면 통로와 겹쳐도 매장 안이 아님 — 3차 통로가 문을 덮어 입구에 서 있던 사람이 손님이 됐다 (후속 29, 2차 그대로)
-    cfg.risk.inside_excludes_exit = True
-    # 출구 쪽에서 사라졌다 다시 나타난 사람: 옛 신원과 1초 미만 '함께 보인' 것은 봐주고 기준 0.8 로 나중에 합친다
-    # (3차 C14 손님 수 고침, 2차 신원 변화 0 — 후속 31)
-    cfg.identity.late_merge_overlap_seconds, cfg.identity.late_merge_threshold = 1.0, 0.8
-    # 영상 끝에 출구 구역 안이면 나가는 중 — 화면 끝 조건을 끔 (2·3차 모두, 후속 23·25).
-    # 3차는 출구가 화면 가운데, 2차는 출구(오른쪽 위)에서 상자가 위쪽 끝에만 걸려 '왼쪽·오른쪽 끝' 조건을 못 넘었다.
-    cfg.risk.exit_end_at_edge_only = False
-    # 나감 HIGH_RISK 를 5초 보류 — 그 안에 돌아오면 버림 (3차 C12·C15, 2차 C12: 나갔다 곧 돌아와 결제). 3·5·8초 모두 같은 결과, 3차 C12 복귀가 2.7초 뒤라 여유를 둠 (후속 33)
-    cfg.risk.exit_hold_seconds = 5.0
-    # 나간 손님이 다시 보여도 그 상자가 다른 손님의 상자를 80% 넘게 덮으면 돌아온 게 아니다 — 겹쳐 생긴 상자 2장에 번호가 잘못 붙어
-    # 나감 판정이 지워졌다 (4차 L1 은 100% 덮음, 후속 61). 정상 영상에서 고른 값이 아니다 — 한 사람에게 상자가 둘 생겼다는 구조로 정했다.
-    cfg.risk.return_cover_ignore = 0.8
-    if OVERVIEW_POSE:
-        cfg.fusion.overview_reach_seconds = 0.3   # 선반 카메라 손-칸 접촉과 같은 기준에서 시작 (N 으로 다시 본다)
-    cfg.output.write_video = False
+    cfg.detail_interaction = profile.detail_interaction(cfg.interaction)
+    cfg.output.write_video = False   # 평가는 기록만 남긴다
     cfg.shelves.log_items = True
-    from fake_sensor import UNIT_G
-    cfg.fusion.sensor_unit_g = dict(UNIT_G)
-    # 여기까지가 코드의 기본. 그 위에 적용한 판정 값(수치 조정), 그 위에 이번 실행만의 --set 을 얹는다.
-    # (2026-11-10 까지는 --set 을 위에서 먼저 얹어, risk.inside_seconds·payment_mode 는 바로 아래 기본값에 덮여 무시됐다.)
     apply_judge_overrides(cfg, judge_file)
     _apply_set(cfg, overrides)
     return cfg
@@ -547,7 +434,7 @@ def run(pattern: str | None, record: bool = False, replay_from: Path | None = No
     LAST_RUN["done"], LAST_RUN["failed"] = [], []
     names = pairs(pattern)
     if replay_from is None and names:
-        model = missing_model(dual_config(base, names[0])) if SHOOT >= 3 else None
+        model = missing_model(dual_config(base, names[0])) if per_clip() else None
         if model is not None:
             raise SystemExit(f"선반 물건 탐지 모델이 없습니다: {model} — 3차 기록은 상품 모델로 만듭니다 (저장소에 없는 파일, "
                              "docs/shelf-map.md '3차 기준을 상품 모델 기록으로'). 다른 모델로 돌리려면 --set shelves.model_path=…")
@@ -563,7 +450,7 @@ def run(pattern: str | None, record: bool = False, replay_from: Path | None = No
             print(f"{pair}: 저장분으로 다시 계산 실패 — {e}", flush=True)
             continue
         except PAIR_ERRORS as e:
-            if SHOOT < 3:
+            if not per_clip():
                 raise
             LAST_RUN["failed"].append({"pair": pair, "error": f"{type(e).__name__}: {e}"})
             print(f"{pair}: 실패 {type(e).__name__}: {e} — 건너뜀", flush=True)
@@ -585,8 +472,8 @@ class PairLog:
         self.visits = self._jsonl(d / "angle0" / "shelf_visits.jsonl")
         self.slot_changes = self._jsonl(d / "angle0" / "slot_changes.jsonl")
         self.times: dict[str, list[float] | None] = {"angle0": None, "angle1": None}
-        """3차: 카메라별 실제 장면 시각(ms). 2차: None (번호 ÷ fps)."""
-        if SHOOT >= 3:
+        """3차부터: 카메라별 실제 장면 시각(ms). 2차: None (번호 ÷ fps)."""
+        if per_clip():
             import shoot3_eval
             video, ref = sync_pair.pair_files(pair, SHOOT)
             for cam, path in (("angle0", video), ("angle1", ref)):
@@ -664,19 +551,12 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     fz = FloorZoneMap(floor)
     m1, m0 = log.meta["angle1"], log.meta["angle0"]
     fz.resolve(m1["width"], m1["height"])
+    # 센서 로그 · 결제 로그를 쓰는지에 따른 설정. lanes = 쓸 레인 (--sensor-lanes, 안 주면 그 회차의 믿는 레인)
+    lanes = use_inputs(cfg, sensor, payments, SENSOR_LANES)
     feed = PaymentFeed.empty()
     if payments:
-        # 결제 라벨(scripts/label_payments.py)의 완료된 결제만 결제 기록으로 — 계산대 체류 규칙은 끈다
         from label_payments import load_feed
-        cfg.risk.payment_mode = "feed"
-        feed = load_feed(pair, LABELS / "payments.csv")
-        if SHOOT >= 3:
-            # 상품 모델 기록 + 결제 기록이면 개수를 믿을 수 있다 (후속 61): 남는 결제로 다른 손님의 모자란 결제를 메우고 (일행 결제 · 결제가 남에게
-            # 붙은 것), 그러고도 결제가 물건보다 적으면 '확인 필요'가 아니라 경보. 2차(일반 탐지 모델)는 집은 것을 자주 놓쳐 가짜 남는 결제가
-            # 생긴다 — 안 켠다 (2차 C2: 미결제로 나간 손님이 남의 남는 결제로 메워졌다). --set risk.<이름>=false 로 끈다.
-            for key in ("share_surplus_payments", "partial_payment_alert"):
-                if not any(o.split("=")[0].strip() == f"risk.{key}" for o in OVERRIDES):
-                    setattr(cfg.risk, key, True)
+        feed = load_feed(pair, LABELS / "payments.csv")   # 결제 라벨 · 결제 로그의 완료된 결제만
     now_frame = {"idx": -1}
     consistency = None
     if IDENTITY_CHECK:
@@ -689,15 +569,8 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     detail_setup = yaml.safe_load((zdir / "angle0.yaml").read_text(encoding="utf-8"))
     slot_shelf = {z["name"]: detail_setup["shelves"][0]["name"] for z in detail_setup["zones"]}
     sensors = []
-    # 쓸 레인: --sensor-lanes 로 준 것, 안 주면 그 회차의 믿을 수 있는 레인 (shoots.Shoot.sensor_lanes — 4차 L1·L2, 5차 L1~L3).
-    # 못 믿는 레인(4차 L3)을 넣으면 그 레인의 '기록 없음'을 '꺼냄 없음'으로 읽는 규칙(fusion.sensor_other_agree)이 진짜 꺼냄을 버린다
-    # (후속 89: 4차를 L1~L3 로 돌리면 T04 절도를 놓친다).
-    lanes = SENSOR_LANES if SENSOR_LANES is not None else (shoots.get(SHOOT).sensor_lanes if SHOOT in shoots.SHOOTS else None)
-    # 종류별 합침은 센서를 쓰는 레인의 종류에만 (--sensor 가 없거나 쓰지 않는 레인의 종류는 카메라가 센다)
-    cfg.fusion.sensor_kinds = {lane: k for lane, k in cfg.fusion.sensor_kinds.items()
-                               if sensor and (lanes is None or lane in lanes)}
-    if sensor and SHOOT >= 3:
-        # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). lanes 로 레인 고름. 센서 로그가 있는 회차만 — 4 · 5차 (후속 84 · 89)
+    if sensor and per_clip():
+        # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). 센서 로그가 있는 회차만 — 4 · 5차 (후속 84 · 89)
         import shoot3_eval
         if not shoots.get(SHOOT).sensor:
             raise ValueError(shoots.NO_SENSOR.format(shoot=SHOOT))
@@ -803,7 +676,7 @@ def overview_products(pair: str, camera: str = "angle1") -> dict[int, list]:
 
 
 def load_band_map() -> tuple[float, float]:
-    if SHOOT >= 3:
+    if per_clip():
         import shoot3_eval
         a, b = shoot3_eval.load_band_map(ZONES / "band_map.yaml")
         return float(a), float(b)
@@ -845,7 +718,7 @@ def judge(pattern: str | None, use_detail: bool, sensor: bool, label: str = "", 
         try:
             rows.append(judge_pair(pair, base, table.offset_ms(pair) or 0.0, band, use_detail, sensor, payments, truth))
         except PAIR_ERRORS as e:
-            if SHOOT < 3:
+            if not per_clip():
                 raise
             failed.append({"pair": pair, "error": f"{type(e).__name__}: {e}"})
     print_summary(summarize(rows), label)
@@ -969,7 +842,7 @@ def calibrate(pattern: str = "N*") -> None:
         try:
             a0, a1 = _tracks(PairLog(pair))
         except PAIR_ERRORS as e:
-            if SHOOT < 3:
+            if not per_clip():
                 raise
             print(f"  {pair}: 실패 {type(e).__name__}: {e} — 빼고 맞춤")
             continue
@@ -983,7 +856,7 @@ def calibrate(pattern: str = "N*") -> None:
     resid = np.abs(ys - (a * xs + b))
     corr = np.corrcoef(xs, ys)[0, 1]
     print(f"띠 축 변환: band = {a:.3f}·x + {b:.3f}  (표본 {len(xs)}, 중앙 오차 {np.median(resid):.3f}, 상관 {corr:.2f})")
-    if SHOOT >= 3:
+    if per_clip():
         import shoot3_eval
         shoot3_eval.save_band_map(a, b, f"dual_eval.py --shoot {SHOOT} calibrate ({pattern}): 표본 {len(xs)}, 중앙 오차 "
                                         f"{np.median(resid):.3f}, 상관 {corr:.2f}. 입력 x = area_setting 좌표로 옮긴 선반 카메라 사람 위치",
@@ -1024,17 +897,15 @@ def main() -> int:
     ap.add_argument("--tentative", type=float, default=0.0, metavar="초",
                     help="전체 카메라 새 신원을 임시로 두고, 발이 매장 안 바닥에 이만큼 연속으로 있어야 정식으로 (C-11, run 단계)")
     ap.add_argument("--sensor-lanes", help="--sensor: 쓸 레인 쉼표 (기본 그 회차의 믿을 수 있는 레인 — 4차 L1,L2 · 5차 L1,L2,L3)")
-    ap.add_argument("--shoot", type=int, choices=sorted(RECORDS), default=2,
-                    help="촬영 회차 (기본 2). 3 = 2026-11-11 3차, 4 = 2026-11-19 4차")
+    ap.add_argument("--shoot", type=int, choices=shoots.ALL, default=shoots.FIRST_DUAL,
+                    help="촬영 회차 (기본 2). 날짜 · 경로는 scripts/shoots.py")
     ap.add_argument("--payments", action="store_true",
                     help="계산대 체류 대신 결제 라벨(<라벨 폴더>/payments.csv, scripts/label_payments.py)을 결제 기록으로")
     args = ap.parse_args()
     global OUT, OVERRIDES, OVERVIEW_POSE, OVERVIEW_DETECTOR, TENTATIVE, ZONES, IDENTITY_CHECK
     set_profile(args.shoot)
-    if args.sensor and args.shoot >= 3:
-        import shoots
-        if not shoots.get(args.shoot).sensor:
-            ap.error(shoots.NO_SENSOR.format(shoot=args.shoot))
+    if args.sensor and per_clip() and not shoots.get(args.shoot).sensor:
+        ap.error(shoots.NO_SENSOR.format(shoot=args.shoot))
     global SENSOR_LANES
     SENSOR_LANES = tuple(x.strip() for x in args.sensor_lanes.split(",")) if args.sensor_lanes else None
     OVERVIEW_POSE = args.overview_pose

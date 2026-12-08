@@ -17,8 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "labels" / "store01_dual" / "fake_sensor"
 
-UNIT_G = {"card": 45.0, "bottle": 520.0, "box": 160.0}
-"""칸별 물건 하나 무게 가정값 (실측 아님)."""
+from shoots import UNIT_G  # noqa: E402 — 칸별 물건 하나 무게 가정값 (판정 설정과 같은 값을 쓴다)
 
 SPEC = {
     # 짝: [(시각 초, 칸, 개수 변화)]  — 음수 = 빠짐. 시각은 장면표(1초 간격)로 본 값이라 ±1초 오차가 있다.
