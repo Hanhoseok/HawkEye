@@ -54,11 +54,16 @@ def test_sync_floor_switches_to_shoot5_and_back():
 
 
 def test_shoot5_zone_files_share_the_shoot3_floor_frame():
-    """5차 바닥 지도도 3차 바닥 좌표로 적는다 — 그래야 3차의 구역 cm 를 그대로 쓴다."""
+    """5차 바닥 지도도 3차 바닥 좌표로 적는다 — 그래야 3차의 구역 cm 를 그대로 쓴다.
+    계산대 구역만 키오스크 쪽 끝을 통로 구역의 끝까지 넓혔다 (후속 101 — 5차는 결제하는 자리가 그쪽으로 가 있다)."""
     z3, z5 = shoots.get(3).zones, shoots.get(5).zones
     f3 = yaml.safe_load((z3 / "floor.yaml").read_text(encoding="utf-8"))
     f5 = yaml.safe_load((z5 / "floor.yaml").read_text(encoding="utf-8"))
-    assert {z["name"]: z["polygon"] for z in f3["zones"]} == {z["name"]: z["polygon"] for z in f5["zones"]}
+    p3, p5 = ({z["name"]: z["polygon"] for z in f["zones"]} for f in (f3, f5))
+    assert {k: v for k, v in p3.items() if k != "counter"} == {k: v for k, v in p5.items() if k != "counter"}
+    (x0, near3), (x1, _), (_, far3), _ = p3["counter"]
+    assert p5["counter"] == [[x0, -25.0], [x1, -25.0], [x1, far3], [x0, far3]] and near3 > -25.0
+    assert min(y for _, y in p5["aisle"]) <= -25.0 or -25.0 in [y for _, y in p5["aisle"]]     # 통로 구역이 닿는 곳까지
     assert f3["band"] == f5["band"]
     for cam in ("angle0", "angle1"):
         cal = yaml.safe_load((z5 / f"floor_{cam}.yaml").read_text(encoding="utf-8"))["calibration"]

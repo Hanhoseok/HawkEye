@@ -287,6 +287,8 @@ class Customer:
     """지금 계산대 안에 있다면 들어온 시각."""
     last_checkout_ms: float | None = None
     """마지막으로 계산대 안에 있었던 시각."""
+    shelf_checkout_ms: float | None = None
+    """선반 카메라가 이 손님의 발을 계산대 구역 안에서 마지막으로 본 시각 (발목이 보일 때만, 후속 101). 밖에서 보면 None."""
 
     # 출구 구역
     exit_zone: str | None = None
@@ -479,6 +481,9 @@ class Customer:
         return max(0, self.taken - self.paid - self.covered_items)
 
 
+CHECKOUT_SEEN_MS = 500.0
+"""선반 카메라가 계산대 구역 안에서 본 것이 이만큼 안이면 매장 카메라의 지금 장면에도 계산대에 있는 것으로 본다.
+두 카메라의 장면 간격 (0.07초쯤) 보다 넉넉히 둔 값 — 점수에 맞춘 값이 아니다."""
 COVER_RECENT_MS = 500.0
 """다른 손님의 마지막 상자를 '방금 본 것'으로 치는 시간 (risk.return_cover_ignore)."""
 
@@ -556,6 +561,8 @@ class CustomerBook:
         for t in (src.last_checkout_ms, dst.last_checkout_ms):
             if t is not None and (dst.last_checkout_ms is None or t > dst.last_checkout_ms):
                 dst.last_checkout_ms = t
+        if src.shelf_checkout_ms is not None and (dst.shelf_checkout_ms is None or src.shelf_checkout_ms > dst.shelf_checkout_ms):
+            dst.shelf_checkout_ms = src.shelf_checkout_ms
         self.rebalance()
 
     # ------------------------------------------------------------------ 건넴
@@ -815,6 +822,9 @@ class CustomerBook:
                     if now_ms - customer.inside_since_ms >= self.config.inside_seconds * 1000.0:
                         customer.seen_inside = True
             in_checkout = any(h.zone_type == ZoneType.CHECKOUT and h.contains_foot for h in hits)
+            if not in_checkout and customer.shelf_checkout_ms is not None:
+                # 매장 카메라에서는 앞사람에게 가려 발 자리가 틀려도, 선반 카메라가 방금 계산대 구역 안에서 발을 봤다 (후속 101)
+                in_checkout = abs(now_ms - customer.shelf_checkout_ms) <= CHECKOUT_SEEN_MS
             customer.at_shelf_overlap = max((h.overlap for h in hits if h.zone_type == ZoneType.SHELF), default=0.0)
             exit_hit = next((h for h in hits if h.zone_type == ZoneType.EXIT and h.contains_foot), None)
 
@@ -845,6 +855,25 @@ class CustomerBook:
                 customer.exit_since_ms = None
             seen[customer.person_id] = customer
         return list(seen.values())
+
+    def shelf_foot(self, person_id: int, now_ms: float, at_checkout: bool) -> None:
+        """선반 카메라가 이 손님의 발 (발목이 보이는 것) 을 봤다 — 계산대 구역 안인지 (후속 101, 사용자 2026-12-08:
+        "선반 카메라에서도 결제 공간을 측정하면 되지 않나? 선반 카메라에서는 안 가리고 잘 보인다").
+
+        계산대에 선 손님이 매장 카메라에서 앞사람에게 가리면 상자 아래 끝이 몸 가운데라 발 자리가 구역 밖으로 튄다 (5차 · 4차 L1
+        17.3초) — 계산대를 떠난 것으로 보여 결제가 다른 손님에게 붙거나 주인이 없어진다. 계산대에 있는지는 두 카메라 가운데
+        하나가 발을 구역 안에서 보면 인정한다. 처음 보는 번호는 만들지 않는다 (손님은 매장 카메라가 만든다)."""
+        customer = self.customers.get(self.resolve(person_id))
+        if customer is None or customer.departed:
+            return
+        if not at_checkout:
+            customer.shelf_checkout_ms = None
+            return
+        customer.shelf_checkout_ms = now_ms
+        if customer.checkout_since_ms is None:
+            customer.checkout_since_ms = now_ms
+        if customer.last_checkout_ms is None or now_ms > customer.last_checkout_ms:
+            customer.last_checkout_ms = now_ms
 
     def dwell_payments(self, now_ms: float, visible: list[Customer]) -> list[PaymentRecord]:
         """payment_mode="dwell": 계산대에 서 있으면 결제, 결제 뒤 상품 쪽으로 가면 취소."""

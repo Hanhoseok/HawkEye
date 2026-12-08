@@ -25,7 +25,7 @@ from typing import Callable
 import numpy as np
 
 from ..core.config import FusionConfig, InteractionConfig
-from ..core.types import Frame, IdentityObservation, RiskEvent, TakeCandidate
+from ..core.types import Frame, IdentityObservation, RiskEvent, TakeCandidate, ZoneType
 from ..interaction.detector import InteractionDetector
 from ..risk.customers import UNKNOWN_KIND, HeldItem, ShelfVisit
 from ..zones.floor import FloorMap, foot_pixel
@@ -476,6 +476,24 @@ class DualJudge:
         norm = (dx * dx + dy * dy) ** 0.5
         return point, ((dx / norm, dy / norm) if norm > 1e-9 else None)
 
+    def _shelf_checkout(self, pid: int, pts_ms: float, obs) -> None:
+        """선반 카메라가 본 이 사람의 발이 계산대 구역 안인지를 장부에 알린다 (CustomerBook.shelf_foot, 후속 101).
+        발목이 보일 때만 — 상자 아래 끝은 발이 아닐 수 있다. 두 카메라의 바닥 좌표는 같은 틀이라 매장 카메라의 구역을 그대로 쓴다."""
+        tell = getattr(getattr(self.risk, "book", None), "shelf_foot", None)
+        if self.detail_floor is None or self.floor is None or tell is None:
+            return
+        (px, py), ankle = foot_pixel(tuple(obs.bbox), getattr(obs, "keypoints", None), self.detail_floor.ankle_conf)
+        x, y = px / self.detail_width, py / self.detail_height
+        if not ankle or not self.detail_floor.on_floor_side(x, y):
+            return
+        owner = self.linker.current(pid)
+        if owner is None:
+            owner = self.linker.owner(pid, pts_ms)
+        if owner is None:
+            return
+        zones = self.floor.zones_at(self.detail_floor.to_floor(x, y))
+        tell(owner, pts_ms, any(z.type == ZoneType.CHECKOUT for z in zones))
+
     def expect_sensors(self) -> None:
         """센서 기록이 실행 중에 들어온다 (실시간, 후속 87) — 처음 목록이 비어 있어도 방문을 센서가 올 때까지 기다렸다 넘긴다.
         미리 목록을 준 것(녹화본 판정)과 같은 기다림이다."""
@@ -516,6 +534,7 @@ class DualJudge:
             self.linker.observe("detail", pid, pts_ms, self.detail_band(obs.bbox),
                                 appearance(pid) if appearance else None, floor, ray)
             boxes[pid] = obs.bbox
+            self._shelf_checkout(pid, pts_ms, obs)
         self._note_boxes("detail", pts_ms, boxes)
         if self.kinds is not None and products is not None:
             # 선반 자리(처음 1초의 상품 상자를 감싼 네모)를 쓰는 실행이면 그 안의 상자만 본다 — 아직 못 잡았으면 기다린다
