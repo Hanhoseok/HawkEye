@@ -23,6 +23,8 @@ HEADLINE = {
     "hit": "절도를 잡음", "miss": "절도인데 놓침", "false_alarm": "정상인데 경보",
     "pass": "정상 통과", "no_verdict": "판정 없음",
 }
+UNSCORED = "채점 안 함"
+"""정답표에도 없고 이름 첫 글자로도 종류를 모르는 짝의 카드 머리말 · 세트 이름 (5차 L1 · S1 이 2026-12-08 까지 그랬다)."""
 LEVEL_NAME = {"HIGH_RISK": "경보", "REVIEW": "확인 필요", "CLEAR": "통과", "WARNING": "출구 경고"}
 TONE = {"HIGH_RISK": "bad", "REVIEW": "warn", "CLEAR": "ok"}
 NO_LINK_TRUTH = "짝이 맞는지는 정답이 없어 채점하지 못함 — 두 화면의 같은 색 상자가 같은 사람인지 눈으로 확인"
@@ -304,8 +306,8 @@ def _sensor_text(e: dict) -> str:
     return f"{e['lane']} {e['product']} {e['count']}개 {what}{change}".replace("  ", " ") + (f" — 판정에 안 씀: {e['skip']}" if e["skip"] else "")
 
 
-MOVED = ("GIVE", "GET", "MINE", "THEIRS")
-"""손님 사이에서 물건의 주인이 바뀐 행동 — 건넴 · 건네받음 · 직접 집음(주인 바로잡음) · 다른 손님이 집음."""
+MOVED = ("GIVE", "GET", "MINE", "THEIRS", "HOLDS", "HELD_BY")
+"""손님 사이에서 물건의 주인이 바뀐 행동 — 건넴 · 건네받음 · 직접 집음(주인 바로잡음) · 다른 손님이 집음 · 든 것을 보고 옮김 · 다른 손님이 들어 옮김."""
 
 
 def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> dict:
@@ -368,28 +370,68 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
         facts.append({"level": "info", "ms": used[0]["ms"] if used else None,
                       "text": f"센서 로그: 빠짐 {out_n}개 · 놓임 {in_n}개를 판정에 넣음" + (f" (안 쓴 기록 {left}건)" if left else "")})
 
+    # 그 자리의 상품이 아닌 것이 서 있다고 본 것 — 선반 카메라가 선반의 물건 전체를 읽어 사람이 비킬 때마다 판정하거나
+    # (fusion.shelf_kind_check, 후속 97), 센서 레인에 놓인 것의 종류를 장부로 따진다 (fusion.lane_kind_check, 후속 96).
+    # 탐지 기록일 뿐이다 — 알림도 아니고 손님의 판정도 안 바뀐다 (후속 97 덧붙임). what = 'restored' 는 제 종류로 돌아온 것
+    for a in data.get("kind_finds") or []:
+        who = [p for p in (a.get("pids") or [a["pid"]]) if p in customers]
+        tail = (f" (선반 앞에 있던 손님: {' · '.join(_who(p, customers) for p in who)})" if who else "")
+        if a.get("what") == "restored":
+            text = f"다른 종류 탐지 풀림: {a['lane']} ({a['kind']} 자리) 의 물건이 다시 {a['kind']} 로 읽힘 — {a['why']}{tail}"
+        else:
+            text = (f"다른 종류 탐지: {a['lane']} ({a['kind']} 자리) 에 {a['seen'] or '다른 물품'}이 놓임 — {a['why']}{tail}"
+                    " — 판정에는 안 씀")
+        facts.append({"level": "info", "ms": a["ms"], "text": text})
+        log.append({"ms": a["ms"], "level": "info", "text": text})
+
     # 전체 카메라가 손에 든 상품을 본 때 (fusion.overview_instant) — 센 것은 그때부터 그 손님의 물건이고, 선반 방문이 끝나면 방문의 개수로 바뀐다
     held = data.get("held") or []
     saw = {"overview": " (전체 카메라가 봄)", "detail": " (선반 카메라가 봄)", "both": " (두 카메라가 봄)"}
+    # 센서 기록이 온 순간 먼저 센 것 (fusion.sensor_instant, 후속 95) 도 이 줄에 함께 그린다 — 같은 종류의 센서 기록이 오면
+    # 카메라가 센 줄은 거기서 끝나고 센서 줄이 잇는다
+    def first(h: dict) -> str:
+        who = _who(h["pid"], customers)
+        if h.get("cam") == "sensor":
+            n = h.get("count", 1)
+            # 확실한 꺼냄은 방문 끝에 주인을 다시 정하지 않는다 (후속 103), 확실한 되돌림은 방문의 주인이 따로 있어도 그 손님 몫 (후속 104)
+            sure = " · 확실" if h.get("sure") else ""
+            return f"센서 기록: {h['name']} {'꺼냄' if n > 0 else '되돌림'} — {who}에게 {n:+d}개 먼저 셈 ({'주인' if n > 0 else '놓은 사람'}: {h.get('how') or '?'}{sure})"
+        return f"{who} 손에 {h['name']} — 바로 1개로 셈{saw.get(h.get('cam', ''), '')}"
+
+    def after(h: dict) -> str:
+        if h.get("end") == "놓음":
+            return " · 선반에 도로 놓음"
+        if h.get("end") == "옮김":
+            return " · 그 종류를 손에 든 사람이 보여 그 손님에게 옮김"
+        if h.get("by") == "sensor":
+            return " · 그 종류의 센서 기록이 와서 센서가 대신 셈"
+        if h.get("cam") == "sensor" and h["until"] is not None and h.get("count", 1) < 0 and h["pid"] > 0:
+            # 놓은 것은 그 순간 정한 손님의 몫에 적는다 (후속 104) — 확실하지 않은 것은 방문이 제 근거로 주인을 정했으면 그 주인
+            return (" · 선반 방문이 끝나 방문의 개수로 바뀜 — 놓은 사람은 이 순간에 정한 그대로" if h.get("sure") else
+                    " · 선반 방문이 끝나 방문의 개수로 바뀜 — 방문이 주인을 못 정했으면 놓은 사람은 이 순간에 정한 손님")
+        if h.get("cam") == "sensor" and h.get("sure") and h["until"] is not None:
+            return " · 선반 방문이 끝나 방문의 개수로 바뀜 — 주인은 꺼낸 순간에 정한 그대로"
+        return " · 선반 방문이 끝나 방문의 개수로 바뀜" if h["until"] is not None else " · 덮는 선반 방문 없음 (그대로 남음)"
+
+    def skipped(h: dict) -> str:
+        if h.get("cam") == "sensor":
+            return f"센서 기록: {h['name']} {'꺼냄' if h.get('count', 1) > 0 else '되돌림'} — 아직 안 셈: {h['why']}"
+        return f"{_who(h['pid'], customers)} 손에 {h['name']} — 안 셈: {h['why']}{saw.get(h.get('cam', ''), '')}"
+
     rows.append({"label": "손에 든 것을 봄", "group": "전체 카메라", "who": None,
                  "segs": [{"s": h["ms"], "e": h["until"] if h["until"] is not None else h["ms"] + 400,
-                           "who": h["pid"] if h["pid"] in customers else None, "tone": "take",
-                           "tip": f"{_who(h['pid'], customers)} 손에 {h['name']} — 바로 1개로 셈{saw.get(h.get('cam', ''), '')}"
-                                  + (" · 선반에 도로 놓음" if h.get("end") == "놓음"
-                                     else " · 선반 방문이 끝나 방문의 개수로 바뀜" if h["until"] is not None else " · 덮는 선반 방문 없음 (그대로 남음)")}
-                          for h in held if h["counted"]],
-                 "marks": [{"ms": h["ms"], "tone": "quiet",
-                            "tip": f"{_who(h['pid'], customers)} 손에 {h['name']} — 안 셈: {h['why']}{saw.get(h.get('cam', ''), '')}"}
-                           for h in held if not h["counted"]]})
+                           "who": h["pid"] if h["pid"] in customers else None, "tone": "put" if h.get("count", 1) < 0 else "take",
+                           "tip": first(h) + after(h)} for h in held if h["counted"]],
+                 "marks": [{"ms": h["ms"], "tone": "quiet", "tip": skipped(h)} for h in held if not h["counted"]]})
     for h in held:
         log.append({"ms": h["ms"], "level": "info",
-                    "text": f"전체 카메라: {_who(h['pid'], customers)} 손에 {h['name']}" + (" — 바로 1개로 셈" if h["counted"] else f" — 안 셈 ({h['why']})")})
+                    "text": ("" if h.get("cam") == "sensor" else "전체 카메라: ") + (first(h) if h["counted"] else skipped(h))})
 
     actions = [a for a in data["actions"] if a["kind"] != "LOOK"]
     rows.append({"label": "행동 판정", "group": "결론", "marks": [], "who": None,
                  "segs": [{"s": a["start"], "e": max(a["end"], a["start"] + 200), "who": a["pid"] if a["pid"] in customers else None,
-                           "tone": {"TAKE": "take", "HELD": "take", "GET": "take", "MINE": "take", "PUT": "put", "GIVE": "put",
-                                    "THEIRS": "put"}.get(a["kind"]),
+                           "tone": {"TAKE": "take", "HELD": "take", "SENSED": "take", "GET": "take", "MINE": "take", "HOLDS": "take", "PUT": "put", "GIVE": "put",
+                                    "THEIRS": "put", "HELD_BY": "put"}.get(a["kind"]),
                            # 건넴 · 직접 집음은 누구와의 일인지를 쓴다 (개수 변화 +1 · -1 은 안 쓴다 — 가진 개수는 결과로 본다)
                            "tip": f"{_who(a['pid'], customers)}: {a['name']}"
                                   + (f" · {a['detail']}" if a["kind"] in MOVED else (f" {a['count']:+d}개" if a["count"] else ""))
@@ -410,14 +452,39 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
         facts.append({"level": "info", "text": "선반에서 일어난 행동이 하나도 잡히지 않음"})
     handovers = data.get("handovers") or []
     given = [h for h in handovers if not h.get("direct")]
+    both = sum(1 for c in data.get("pass_checks") or [] if c.get("say") == "건넴" and c.get("cam") == "overview")
     if given:
         # 손님끼리 건넨 것 (fusion.handover) — 물건은 든 사람의 것으로 세고, 결제 안 된 채 나가면 든 사람이 경보 · 건넨 사람은 확인 필요
         parts = [f"{h['ms'] / 1000:.1f}초 {_who(h['giver'], customers)} → {_who(h['receiver'], customers)} ({h['name']}"
                  + (", 결제된 물건" if h["paid"] else "") + ")" for h in given[:6]]
         facts.append({"level": "warn", "ms": given[0]["ms"],
                       "text": f"손님끼리 건넨 것 {len(given)}번: " + ", ".join(parts) + (" …" if len(given) > 6 else "")
-                              + " — 건넨 손님 손에 있던 상품이 집은 적 없는 손님 손에서 보임. 물건은 지금 든 손님의 것으로 셈"})
-    direct = [h for h in handovers if h.get("direct")]
+                              + " — 손에서 손으로 넘어가는 순간을 선반 카메라가 봄"
+                              + (f" (매장 카메라도 본 것 {both}번)" if both else " (매장 카메라는 못 봄)")
+                              + ". 물건은 지금 든 손님의 것으로 셈"})
+    # 카메라마다 본 넘기는 순간 (fusion/hand_pass.py, 후속 98 · 100) — 선반 카메라가 봐야 건넴이다. 건넴이 안 된 것도 보여 준다
+    cams = {"overview": "매장 카메라", "detail": "선반 카메라"}
+    for c in data.get("pass_checks") or []:
+        if c.get("say") == "건넴":
+            continue
+        who = (f"{_who(c['giver'], customers) if c.get('giver') is not None else '손님 모름'} → "
+               f"{_who(c['receiver'], customers) if c.get('receiver') is not None else '손님 모름'}")
+        why = {"매장 카메라만 봄": "선반 카메라는 못 봄 → 건넴으로 안 침 (선반 카메라가 봐야 함)",
+               "손님을 못 이음": "두 사람이 어느 손님인지 못 이어 건넴으로 안 침",
+               "기다림": "선반 방문이 끝나기를 기다림",
+               "건넨 손님이 가진 것이 없음": "건넨 손님이 가진 물건이 없어 건넴으로 안 침"}.get(c.get("say"), c.get("say") or "")
+        text = (f"넘기는 순간: {cams[c['cam']]}가 봄 {c['start_ms'] / 1000:.1f} ~ {c['end_ms'] / 1000:.1f}초 {who} ({c['name']}) — {why}")
+        facts.append({"level": "info", "ms": c["start_ms"], "text": text})
+        log.append({"ms": c["start_ms"], "level": "info", "text": text})
+    unseen = [h for h in handovers if h.get("direct") and h.get("unseen")]
+    if unseen:
+        # 건넴이 아니다 — 넘기는 순간을 선반 카메라가 본 것이 아니다. 물건만 든 손님의 것으로 옮긴다 (결제 · 확인 필요는 안 따라감)
+        parts = [f"{h['ms'] / 1000:.1f}초 {h['name']} 을 {_who(h['receiver'], customers)} 이 든 것을 봄 ({_who(h['giver'], customers)} 에게 적혀 있었음)"
+                 for h in unseen[:6]]
+        facts.append({"level": "info", "ms": unseen[0]["ms"],
+                      "text": f"든 것을 보고 옮긴 것 {len(unseen)}번: " + ", ".join(parts) + (" …" if len(unseen) > 6 else "")
+                              + " — 넘기는 순간을 선반 카메라가 본 것이 아니라 건넴으로 안 침. 물건만 지금 든 손님의 것으로 셈"})
+    direct = [h for h in handovers if h.get("direct") and not h.get("unseen")]
     if direct:
         # 건넨 것이 아니다 — 한 손님에게 적혀 있던 물건이 다른 손님 손에서 보였고, 적혀 있던 손님 손에서는 본 적이 없다
         parts = [f"{h['ms'] / 1000:.1f}초 {h['name']} 을 {_who(h['receiver'], customers)} 이 든 것을 봄 ({_who(h['giver'], customers)} 에게 적혀 있었음)"
@@ -427,7 +494,9 @@ def lens_take(data: dict, result: dict, customers: set[int], expected: str) -> d
                               + " — 건넨 것이 아님 (적혀 있던 손님 손에서는 그 상품을 본 적이 없음). 든 손님이 직접 집은 것으로 셈"})
     for h in handovers:
         log.append({"ms": h["ms"], "level": "info" if h.get("direct") else "warn",
-                    "text": (f"집은 사람 바로잡음: {h['name']} — {_who(h['receiver'], customers)} 이 직접 집음 ({_who(h['giver'], customers)} 에게 적혀 있었음)"
+                    "text": (f"든 것을 보고 옮김: {h['name']} — {_who(h['receiver'], customers)} 이 듦 ({_who(h['giver'], customers)} 에게 적혀 있었음, 건넴으로 안 침)"
+                             if h.get("direct") and h.get("unseen")
+                             else f"집은 사람 바로잡음: {h['name']} — {_who(h['receiver'], customers)} 이 직접 집음 ({_who(h['giver'], customers)} 에게 적혀 있었음)"
                              if h.get("direct") else f"건넴: {_who(h['giver'], customers)} → {_who(h['receiver'], customers)} ({h['name']})")})
     if expected == "HIGH_RISK" and total <= 0:
         facts.insert(0, {"level": "bad", "text": ZERO_TAKEN})
@@ -454,8 +523,13 @@ def lens_verdict(data: dict, result: dict, customers: set[int], dwell_seconds: f
     facts, rows, log = [], [], []
     outcome, expected = result["outcome"], result["expected"]
     answer = "미결제로 나감 (경보가 나야 함)" if expected == "HIGH_RISK" else "정상 (경보가 없어야 함)"
-    facts.append({"level": "ok" if result["correct"] and not result["no_verdict"] else ("warn" if result["correct"] else "bad"),
-                  "text": f"정답: {answer} · 결과: {HEADLINE[outcome]}"})
+    truth = data.get("truth") or {}
+    if truth.get("unscored"):       # 정답표에도 없고 이름으로도 모르는 짝 — 맞음 · 틀림을 말하지 않는다
+        facts.append({"level": "info", "text": "정답을 몰라 채점하지 않음 (정답표 없음) — 아래 판정은 프로그램이 낸 것 그대로"})
+    else:
+        source = " (정답표 없음 — 이름 첫 글자로 매김)" if truth.get("by_name") else ""
+        facts.append({"level": "ok" if result["correct"] and not result["no_verdict"] else ("warn" if result["correct"] else "bad"),
+                      "text": f"정답{source}: {answer} · 결과: {HEADLINE[outcome]}"})
     finals = [e for e in data["events"] if e["level"] != "WARNING"]
     last_by: dict[int, dict] = {}
     for e in finals:
@@ -504,6 +578,8 @@ def lens_verdict(data: dict, result: dict, customers: set[int], dwell_seconds: f
     facts.append({"level": "info", "knob": "risk.dwell_pay_seconds" if dwell_seconds else None,
                   "text": f"{' · '.join(bits)}. {basis}"})
     status = "bad" if not result["correct"] else ("warn" if result["no_verdict"] else "ok")
+    if truth.get("unscored"):
+        status = "info"     # 정답 없음 (눈으로 확인)
     return {"status": status, "facts": facts, "rows": rows, "log": sorted(log, key=lambda r: r["ms"])}
 
 
@@ -676,8 +752,12 @@ def analyze(data: dict, result: dict, dwell_seconds: float | None = 1.5) -> dict
     if result["outcome"] == "miss" and result["no_verdict"]:
         headline = "절도인데 판정 없음"
     truth = data.get("truth") or {}
+    unscored = bool(truth.get("unscored"))
+    if unscored:
+        headline = UNSCORED
     return {
-        "pair": data["pair"], "set": truth.get("set"), "set_name": SET_NAME.get(truth.get("set"), "?"),
+        "pair": data["pair"], "set": truth.get("set"), "set_name": UNSCORED if unscored else SET_NAME.get(truth.get("set"), "?"),
+        "unscored": unscored, "by_name": bool(truth.get("by_name")),
         "notes": truth.get("notes", ""), "expected": expected, "outcome": result["outcome"], "headline": headline,
         "reason": short_reason(data, result), "correct": result["correct"], "correct_last": result["correct_last"],
         "no_verdict": result["no_verdict"], "verdicts": result["verdicts"],
@@ -697,7 +777,8 @@ def analyze(data: dict, result: dict, dwell_seconds: float | None = 1.5) -> dict
 def card(summary: dict) -> dict:
     """갤러리 카드용으로 줄인 것 (타임라인·기록은 뺀다)."""
     keep = ("pair", "set", "set_name", "expected", "outcome", "headline", "reason", "correct", "correct_last",
-            "no_verdict", "verdicts", "people", "people_expected", "people_ok", "link_pct", "taken", "duration_ms", "labeled")
+            "no_verdict", "verdicts", "people", "people_expected", "people_ok", "link_pct", "taken", "duration_ms", "labeled",
+            "unscored", "by_name")
     out = {k: summary[k] for k in keep}
     out["status"] = {name: summary["lenses"][name]["status"] for name in LENSES}
     return out

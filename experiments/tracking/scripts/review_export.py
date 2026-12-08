@@ -375,7 +375,13 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
     # 전체 카메라가 손에 든 상품을 본 기록 (fusion.overview_instant): 확정한 때부터, 그 시간을 덮는 선반 방문이 끝날 때까지 먼저 센 것
     held = [{"pid": h["pid"], "name": h["name"], "seen": round(h["seen_ms"]), "ms": round(h["ms"]), "counted": h["counted"],
              "why": h["why"], "until": None if h["until_ms"] is None else round(h["until_ms"]),
-             "end": h.get("end", ""), "cam": h.get("cam", "")} for h in result.get("held", [])]
+             "end": h.get("end", ""), "cam": h.get("cam", ""),
+             # 센서 기록이 온 순간 먼저 센 줄 (cam = "sensor", fusion.sensor_instant): count = +1 꺼냄 · −1 되돌림, how = 주인 근거.
+             # by = "sensor" 는 카메라 줄을 센서가 대신 세게 된 것 (until = 센서 기록이 온 때, 또는 처음부터 안 셈)
+             # sure = 그 순간에 사람을 확실히 정했다 — 꺼냄은 방문 끝에 주인을 다시 정하지 않고 (후속 103), 되돌림은 방문의 주인이
+             # 따로 있어도 그 손님의 몫에 적는다 (후속 104)
+             "count": h.get("count", 1), "how": h.get("how", ""), "by": h.get("by", ""),
+             "sure": bool(h.get("sure"))} for h in result.get("held", [])]
     visits = [{"pid": v["person_id"], "start": round(v["start_ms"] + offset), "end": round(v["end_ms"] + offset),
                "removed": v["removed"], "added": v["added"], "detail": v.get("detail", ""),
                "slot_change": v.get("slot_change")} for v in log.visits]
@@ -408,13 +414,26 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
         "revivals": {"angle1": _revivals(log, "angle1"), "angle0": _revivals(log, "angle0")},
         "events": events, "actions": actions, "customers": customers, "payments": payments, "links": links,
         "takes0": takes0, "held": held, "visits": visits, "merges": merges,
+        # 그 자리의 상품이 아닌 것이 놓였다고 본 것의 기록 (fusion.lane_kind_check · shelf_kind_check) — 기록만, 판정은 안 바뀐다
+        "kind_finds": [{**a, "ms": round(a["ms"]), **({"confirmed_ms": round(a["confirmed_ms"])} if "confirmed_ms" in a else {})}
+                       for a in getattr(judge, "kind_finds", [])],
+        # 선반 물품 종류 검사 (fusion.shelf_kind_check, 후속 97) 가 등록한 자리 · 드러남으로 보고 판정하지 않은 것
+        "shelf_kinds": ({"registered_ms": None if judge.kinds.registered_ms is None else round(judge.kinds.registered_ms),
+                         "spots": [{"id": s.id, "expected": s.expected, "kind": s.kind, "wrong": s.wrong,
+                                    "box": [round(v, 1) for v in s.box], "inherited": s.inherited}
+                                   for s in judge.kinds.spots if s.expected is not None],
+                         "episodes": [[round(ep.start_ms), None if ep.end_ms is None else round(ep.end_ms)] for ep in judge.kinds.episodes],
+                         "reveals": [{"ms": round(r["ms"]), "expected": r["expected"], "seen": r["seen"]} for r in judge.kinds.reveals]}
+                        if getattr(judge, "kinds", None) is not None else None),
         "swaps": [{**s, "ms": round(s["ms"]), "found_ms": round(s["found_ms"]), "seen_ms": round(s.get("seen_ms", s["ms"]))}
                   for s in judge.swaps],
         "asks": [{**a, "ms": round(a["ms"]), "gone_ms": round(a["gone_ms"])} for a in judge.asks],
-        # 손님끼리 건넨 것 (fusion.handover, 후속 70) — 성립한 것만. hand_checks = 자기 것이 아닌 상품을 든 순간마다 따져 본 것
-        "handovers": [{"ms": round(h.ms), "giver": h.giver, "receiver": h.receiver, "name": h.name, "paid": h.paid, "direct": h.direct}
+        # 손님끼리 건넨 것 (fusion.handover) — 성립한 것만. 건넴 = 넘기는 순간을 선반 카메라가 본 것 (후속 98 · 100).
+        # pass_checks = 카메라마다 본 넘기는 순간 전부 (매장 카메라만 본 것도), hand_checks = 자기 것이 아닌 상품을 든 순간마다 따져 본 것
+        "handovers": [{"ms": round(h.ms), "giver": h.giver, "receiver": h.receiver, "name": h.name, "paid": h.paid, "direct": h.direct, "unseen": h.unseen}
                       for h in sorted(risk.book.handovers, key=lambda h: h.ms) if not h.void],
         "hand_checks": [{**c, "ms": round(c["ms"])} for c in judge.hand_checks],
+        "pass_checks": [{**c, "start_ms": round(c["start_ms"]), "end_ms": round(c["end_ms"])} for c in getattr(judge, "pass_checks", [])],
         "confusion": {cam: [e.to_dict() for e in judge.watch[view].episodes]
                       for cam, view in (("angle1", "overview"), ("angle0", "detail"))},
         "shelf_events": result["shelf_events"],

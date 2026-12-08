@@ -34,6 +34,9 @@ async function showTune(query) {
   try {
     if (!app.index) await loadIndex();
     if (location.hash !== here) return;
+    if (app.index.can_tune === false && app.index.shoot === app.index.shoot_base) {   // 수치 조정을 안 켠 회차 (5차)
+      return view.replaceChildren(h("div", { class: "empty" }, `'${app.index.shoot_name}'은 수치 조정을 아직 안 켰습니다.`));
+    }
     if (app.index.can_tune === false) {   // 견줘 보기 (같은 회차의 다른 기록) — 적용한 값을 그 회차와 함께 쓴다
       const base = (app.index.shoots || []).find(s => s.shoot === app.index.shoot_base);
       return view.replaceChildren(h("div", { class: "empty" },

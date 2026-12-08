@@ -34,7 +34,7 @@ from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
 OUT = ROOT / "outputs" / "workbench"
-VERSION = 28
+VERSION = 41
 """보기 데이터의 모양이나 **판정 코드의 결과**가 바뀌면 올린다 — 예전에 만들어 둔 것을 전부 다시 만들게 된다.
 8: 3차에서 매장 안 바닥을 밟은 신원만 두 화면 짝 후보 (fusion.link_customers_only, 후속 43) — 짝이 달라진다.
 9: 직전 짝 가산점은 바로 앞 조각의 짝에게만 (fusion.keep_bonus_recent_only, 후속 44).
@@ -70,12 +70,47 @@ VERSION = 28
     (4차 N06: 22.95 → 23.77초, 정답 23.76초). 놓음 · 다시 집음 줄이 줄어든다. 최종 개수 · 판정은 그대로다.
 28: 두 카메라의 든 물건은 같은 시각에 함께 봤고 손이 어긋나지 않을 때만 한 물건이다 (후속 86) — 본 순서로 안 묶는다.
     held 줄이 늘고, 뒤에 함께 보여 합쳐진 줄은 counted = False · why = '다른 카메라가 센 물건과 같은 물건 — …초에 함께 봄' 이 된다.
-    최종 개수 · 판정은 그대로다."""
+    최종 개수 · 판정은 그대로다.
+29: 5차 보기를 더했다 (후속 93 덧붙임). 후속 89 (센서가 기록한 방문은 센서 · 다른 카메라와 맞춰 보고 셈) 때 번호를 안 올려 4차 보기가
+    옛 판정(40 / 42)으로 남아 있던 것도 이 번호로 다시 만들어진다 (41 / 42, N04). 정답표가 없는 회차는 이름 첫 글자로 세트 · 정답을 매기고 (카드의 by_name),
+    이름으로도 모르는 짝(5차 L1 · S1)은 채점에서 뺀다 (카드의 unscored — 점수 합계에 안 든다).
+30: 센서 기록이 온 순간 그 개수를 먼저 센다 (fusion.sensor_instant, 후속 95). '손에 든 것을 봄' 줄에 센서가 센 것(+1 · −1)이 함께 그려지고,
+    같은 종류를 카메라가 먼저 센 줄은 센서 기록이 온 때에 끝난다. 화면의 물건 개수는 그 줄의 count 를 더한다.
+31: 센서가 센 방문에 종류를 적는다 (한계 D-44 — 건넴 판정이 달라진다) · 센서 레인에 그 레인의 상품이 아닌 것이 놓였는지 본다
+    (fusion.lane_kind_check, 보기 데이터의 lane_alerts) · 센서 기록을 앞 기록의 개수와 이어 읽는다 (후속 96).
+32: 선반 카메라가 선반의 물건 전체의 종류를 읽어, 선반 앞에 사람이 있다가 없어질 때마다 자리에 안 맞는 종류가 서 있는지 본다
+    (fusion.shelf_kind_check, 후속 97). lane_alerts 에 what (wrong · restored) · pids (선반 앞에 있던 손님) · late (나간 뒤 확인) ·
+    confirmed_ms 칸이 생기고, 보기 데이터에 shelf_kinds (등록한 때 · 자리 · 사람이 가린 구간) 가 실린다. 걸린 손님은 확인 필요.
+33: 다른 종류가 놓인 것은 탐지 기록만 남긴다 — 알림 · 확인 필요를 뺐다 (사용자 결정, 후속 97 덧붙임). 보기 데이터의 lane_alerts 가
+    kind_finds 로 바뀌고 late 칸이 없어졌다. 화면에는 '다른 종류 탐지' 줄로 보인다 (판정에는 안 씀).
+34: 건넴 = 손에서 손으로 넘어가는 순간을 매장 카메라 · 선반 카메라가 모두 본 것 (fusion/hand_pass.py, 후속 98 — 사용자 결정).
+    사람 상자가 닿은 것만으로는 건넴이 아니다. 보기 데이터에 pass_checks (카메라마다 본 넘기는 순간 — cam · start_ms · end_ms ·
+    giver · receiver · name · agreed · say) 가 생기고, hand_checks 의 say 에 '넘기는 순간을 못 봄'이 생긴다. 전에 건넴이던 것은
+    handovers 에 direct + unseen ('든 것을 보고 옮김' — 물건만 든 손님 것으로, 건넴 아님) 으로 남는다. 행동 종류 HOLDS · HELD_BY 가 생긴다.
+35: 건넴으로 이어진 손님 (건넨 손님 + 받은 손님) 은 결제와 견줄 때 하나로 본다 — 묶음의 물건 합 ↔ 결제 합 (후속 99, 사용자 결정).
+    판정 사유에 '건넴으로 묶어 견줌 (손님 1 · 손님 2: 물건 N / 결제 M)' 이 붙는다. 건넴이 인정된 짝에서만 달라진다.
+36: 건넴은 선반 카메라가 넘기는 순간을 봤으면 인정한다 (후속 100, 사용자 결정 — 매장 카메라는 못 봐도 된다). pass_checks 의 say 가
+    '건넴 · 기다림 · 건넨 손님이 가진 것이 없음 · 손님을 못 이음 · 매장 카메라만 봄'으로 바뀐다. 3 · 4 · 5차 N09 · T09 의 건넴이 생긴다.
+37: 계산대에 있는지는 선반 카메라가 본 발 자리로도 인정한다 (후속 101, 사용자 2026-12-08 — 매장 카메라에서 앞사람에게 가린 결제자).
+    5차 계산대 구역도 키오스크 쪽 끝을 넓혔다 (바닥 y 12 → −25). 결제 주인이 바뀐다: 5차 C06 · C13 · C20 · L1, 4차 L1, 3차 C05 · N09 —
+    사유의 '결제 0 + 다른 손님의 남는 결제 1' 이 '결제 1' 이 된다. 판정 · 점수는 그대로다 (결제 로그 방식).
+38: 선반 밖에서 곁에 사람 없이 같은 자리에 보인 상자 (놓인 자리) 는 든 것으로 안 적는다 (후속 102, 사용자 2026-12-08 —
+    5차 L1 창가 탁자 위 물건이 칸타타로 읽혀 손님 3 의 칸타타가 손님 1 로 옮겨짐). 사유가 바뀐다: 5차 L1 · C14, 4차 C15.
+    점수는 5차 센서 방식만 38 → 37 (L1 — 헛 상자 덕에 나던 경보가 없어짐), 나머지는 그대로다.
+39: 꺼낸 순간에 확실히 정한 주인은 선반 방문이 끝날 때 다시 정하지 않는다 (후속 103, 사용자 2026-12-08 — '꺼낸 순간에 주인을
+    정하고 끝내는 방식대로'). 확실 = 그 종류를 손에 든 것을 본 손님이 한 명 · 그 순간 칸에 손이 닿은 사람이 한 명. 센서 줄의
+    설명에 '확실' 이 붙는다. 사유가 바뀐다: 5차 L1 · C13, 4차 C13 · C15. 점수는 5차 센서 방식만 37 → 38 (L1), 나머지는 그대로다.
+40: 놓은 것(센서 되돌림)은 그 순간 정한 손님의 몫에 적는다 (후속 104, 사용자 2026-12-08 — '고치자'). 예전에는 나눈 방문의 첫
+    사람에게서 뺐다. 방문 줄에 '놓은 사람: …' 이 붙는다. 사유가 바뀐다: 5차 C14 (손님 3 '집음 2개 · 다른 손님이 집음 1개' →
+    '자리 바뀜 1번(순변화 +1)', 손님 2 집음 1개). 점수는 그대로다.
+41: 보이는 신원의 상자에 포개진 채 태어난 새 신원은, 그 신원이 1초 안에 사라져 다시 안 보이면 그 신원에 합친다 (후속 105,
+    사용자 2026-12-08 — '고치기'). 관찰 기록이 바뀐 것은 5차 T03 하나 (identity_merges.jsonl 에 3 → 1, why = second_box) —
+    손님 1 '판정 없음' → '물건 1개, 결제 없음 — 출구 쪽에서 사라짐 (영상 끝)'. 5차 점수가 모든 방식에서 +1 (센서 + 결제 43 / 43)."""
 RUN_KEY = "current"
 
 
 ADDED = ROOT / "labels" / "store01_dual" / "added.csv"
-BATCH_NAME = {"shoot2": "2차 촬영", "added": "추가한 영상", "shoot3": "3차 촬영", "shoot4": "4차 촬영"}
+BATCH_NAME = {"shoot2": "2차 촬영", "added": "추가한 영상", "shoot3": "3차 촬영", "shoot4": "4차 촬영", "shoot5": "5차 촬영"}
 
 
 @dataclass(frozen=True)
@@ -139,6 +174,18 @@ PROFILES = {
                 ROOT / "outputs" / "sync_floor_shoot4" / "register.csv"), False,
                payment="결제 로그 (POS)", sensor_lanes=("L1", "L2"), payments=True,
                note="센서 로그(L1 · L2)와 결제 로그(POS)를 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 쓰고 카메라와 결제 로그로 셉니다."),
+    # 5차(2026-12-02)도 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 ~ L3, shoots.Shoot.sensor_lanes) + 결제 로그 (후속 89 의 기준, 40 / 41).
+    # 정답표(truth.csv)에는 이름으로 종류를 모르는 L1 · S1 두 줄만 있다 (2026-12-08, 센서 · 결제 로그 + 두 카메라 장면으로 확인 — 둘 다 절도).
+    # 나머지 41편은 정답표에 줄이 없어 세트 · 정답을 이름 첫 글자로 매긴다 (dual_eval.score 와 같게).
+    # 수치 조정은 안 켰다: 적용한 값 파일이 생기면 5차 기준 점수(baselines/shoot5_*)가 그 값으로 바뀐다 — 켤지는 사용자가 정한다 (4차는 2026-11-23 에 켬).
+    5: Profile(5, "5차 촬영", ROOT / "outputs" / "dual_eval_shoot5", ROOT / "labels" / "store01_shoot5",
+               ROOT / "zones" / "store01_shoot5", OUT / "shoot5", ROOT / "configs" / "store01_shoot5_judge.yaml",
+               (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot5" / n for n in
+                                        ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
+                ROOT / "outputs" / "sync_floor_shoot5" / "register.csv"), False,
+               payment="결제 로그 (POS)", sensor_lanes=("L1", "L2", "L3"), payments=True, can_tune=False,
+               note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표에는 L1 · S1 두 편만 있고 (둘 다 절도), "
+                    "나머지 41편의 정답은 이름 첫 글자(T = 절도)로 매깁니다. 손님 수 정답도 그 두 편에만 있습니다. 수치 조정은 아직 안 켰습니다."),
 }
 """열쇠는 보기 번호 — 주소(#/3)와 요청(?shoot=3)에 쓴다. 회차의 기본 기록은 회차 번호 그대로이고,
 같은 회차의 다른 기록(견줘 보기)은 다른 번호를 쓴다 (Profile.shoot 는 그대로 회차)."""
@@ -209,8 +256,20 @@ def natural(pair: str) -> tuple:
     return ("NTC".find(pair[0]) % 9, [int(d) for d in digits])
 
 
+SET_BY_NAME = {"N": "normal", "T": "theft", "C": "complex"}
+"""정답표에 줄이 없는 짝의 세트 — 이름 첫 글자 (dual_eval.kind 와 같은 갈래). 그 밖의 글자(L1 · S1 같은 이름)는 모름 — 정답표에 적어야 채점한다."""
+
+
+def name_truth(pair: str) -> dict:
+    """정답표에 없는 짝의 보기용 정답 줄. 세트는 이름 첫 글자로, 이름으로도 모르면 unscored (채점에서 뺀다)."""
+    kind = SET_BY_NAME.get(pair[:1])
+    return {"set": kind, "notes": "", "by_name": True, "unscored": kind is None}
+
+
 def totals(cards: list[dict]) -> dict:
-    """카드 묶음의 점수 — 갤러리 위쪽 숫자와 수치 조정의 전후 비교가 함께 쓴다 (dual_eval.summarize 와 같은 셈)."""
+    """카드 묶음의 점수 — 갤러리 위쪽 숫자와 수치 조정의 전후 비교가 함께 쓴다 (dual_eval.summarize 와 같은 셈).
+    정답을 모르는 짝(unscored)은 dual_eval.summarize 처럼 뺀다."""
+    cards = [c for c in cards if not c.get("unscored")]
     right = [c for c in cards if c["correct"]]
     counted = [c for c in cards if c["people_ok"] is not None]
     return {
@@ -388,9 +447,11 @@ class Builder:
         base = c["AppConfig"].load(ROOT / "config.yaml")
         table = c["SyncTable"].load(de.LABELS / "sync.csv")
         band = de.load_band_map()
-        with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
-            truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
-                     for r in c["csv"].DictReader(f)}
+        truth = {}
+        if (de.LABELS / "truth.csv").exists():      # 정답표에 줄이 없는 짝은 이름 첫 글자로 매긴다 (dual_eval.score) — 5차는 L1 · S1 두 줄만 있다
+            with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
+                truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
+                         for r in c["csv"].DictReader(f)}
         run_dir = self.records_dir().name
         added = added_names() if self.profile.can_add else set()
         home = f"shoot{self.shoot}"
@@ -409,6 +470,8 @@ class Builder:
                 if built is None:
                     continue
                 data, result = built
+                if not data["truth"]:
+                    data["truth"] = name_truth(pair)
                 data["shoot"] = self.shoot
                 data["labels"] = label_store.load(pair, self.events_dir())              # 사람이 적은 정답 (없으면 빈 것)
                 data["payment_labels"] = label_store.load_payments(pair, self.payments_file())
@@ -502,7 +565,7 @@ def main() -> int:
     ap.add_argument("--force", action="store_true", help="바뀌지 않은 짝도 다시 만든다")
     ap.add_argument("--only", help="짝 이름 (쉼표)")
     ap.add_argument("--shoot", type=int, choices=sorted(PROFILES), default=2,
-                    help=f"보기 번호 — 2 · 3 · 4 는 촬영 회차 (3차 · 4차는 상품 모델 기록, 4차는 센서 + 결제 로그 판정), "
+                    help=f"보기 번호 — 2 · 3 · 4 · 5 는 촬영 회차 (3차부터 상품 모델 기록, 4 · 5차는 센서 + 결제 로그 판정), "
                          f"{SHOOT3_PREV} 은 3차의 바로 전 판정 (기본 2)")
     ap.add_argument("--prune", action="store_true", help="없앤 옛 보기가 남긴 보기 데이터 폴더를 지우고 끝낸다 (다시 만들 수 있는 것만 들어 있다)")
     args = ap.parse_args()

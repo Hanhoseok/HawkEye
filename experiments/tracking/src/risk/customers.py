@@ -49,11 +49,18 @@
 
     든 사람만 바뀐다           건넨 손님 -1 (건넴), 받은 손님 +1 (건네받음)
     결제됨은 물건과 함께 간다    건넨 손님이 그때 가진 것을 모두 결제했으면 결제 1개도 받은 손님에게 옮긴다
-    나갈 때                   결제 안 된 물건을 **든** 손님이 경보. 그 물건을 건넨 손님은 확인 필요 (engine.py)
+    결제는 묶어서 견준다        건넨 손님과 받은 손님은 한 묶음이다 (CustomerBook.party — 건넴으로 이어진 손님 전부). 묶음의
+                              물건 합을 묶음의 결제 합과 견준다: 한 사람의 남는 결제가 다른 사람의 모자란 결제를 메운다
+                              (cover_from_surplus 의 party_only — 사용자 2026-12-07, 후속 99)
+    나갈 때                   묶어서 견줘도 결제가 모자란 물건을 **든** 손님이 경보. 그 물건을 건넨 손님은 확인 필요 (engine.py)
 
 직접 집음 (Handover.direct): 물건이 한 손님에게 적혀 있는데 다른 손님 손에서 보였고, **적혀 있던 손님 손에서는 한 번도 못 봤다**.
 건넨 것이 아니다 — 함께 선반 앞에 있던 두 사람 가운데 집은 사람을 잘못 정했던 것이다 (4차 C12: 장면으로 확인). 물건은 든 손님의
 것으로 옮기지만 '건넴'이라 부르지 않고, 결제도 따라가지 않고, 적혀 있던 손님에게 확인 필요도 붙이지 않는다.
+
+든 것을 보고 옮김 (Handover.direct + unseen, 후속 98): 적혀 있던 손님 손에서도 그 종류를 봤다 — 건넸을 수도 있다. 그러나 건넴은
+손에서 손으로 넘어가는 순간을 선반 카메라가 봐야 인정한다 (사용자 결정 2026-12-08, 후속 100). 그 순간을 못 봤으면 건넴이라 하지 않고,
+물건만 지금 든 손님의 것으로 옮긴다 (직접 집음과 똑같이 — 결제 · 확인 필요는 따라가지 않는다).
 
 물건마다 줄을 따로 두지는 않는다 — 집은 개수(선반 근거)는 그대로 두고, 건넴 기록을 시간순으로 다시 따라가 손님별 순변화를 낸다
 (CustomerBook.rebalance). 선반 근거가 나중에 고쳐져 건넨 손님에게 그 물건이 없게 되면 그 건넴은 무효(void)다.
@@ -128,6 +135,11 @@ class HeldItem:
     """손에서 처음 본 시각. 선반 방문의 시간과 견주는 데 쓴다."""
     item: int | None = None
     """물건 번호 (fusion.item_tracks — 물건 단위로 센 것). 없으면 '사람 · 종류마다 1개'로 센 것이다."""
+    count: int = 1
+    """개수 변화. 카메라가 본 것은 늘 +1. 센서 기록으로 먼저 센 것은 꺼냄 +1 · 되돌림 −1."""
+    sensor: tuple[int, int] | None = None
+    """센서 기록으로 먼저 센 것이면 (센서 기록 번호, 그 기록 안에서 몇째) (fusion.sensor_instant). 그 기록을 묶은 방문이 들어오면 지운다
+    (CustomerBook.drop_sensed) — 시간으로 지우는 drop_held 는 이것을 안 건드린다."""
 
     def covers(self, take: TakeCandidate) -> bool:
         return take.start_frame <= self.end_frame and take.end_frame >= self.start_frame
@@ -135,8 +147,9 @@ class HeldItem:
 
 KIND_NAMES = {
     "TAKE": "집음", "RETURN": "놓음", "MOVE": "자리 바뀜",
-    "TOUCH": "만지기만", "LOOK": "구경", "UNVERIFIED": "확인 못 한 집기 동작", "HELD": "든 것을 봄",
+    "TOUCH": "만지기만", "LOOK": "구경", "UNVERIFIED": "확인 못 한 집기 동작", "HELD": "든 것을 봄", "SENSED": "센서가 셈",
     "GIVE": "건넴", "GET": "건네받음", "MINE": "직접 집음", "THEIRS": "다른 손님이 집음",
+    "HOLDS": "든 것을 보고 옮김", "HELD_BY": "다른 손님이 들어 옮김",
 }
 
 UNKNOWN_KIND = "?"
@@ -159,6 +172,9 @@ class Handover:
     direct: bool = False
     """건넨 것이 아니라 받은 손님이 **직접 집은 것** — giver 는 그 물건이 (선반 방문의 주인 정하기로) 적혀 있던 손님일 뿐이다.
     그 손님 손에서 그 종류를 본 적이 없으면 이렇게 본다. 개수는 똑같이 옮기고, 결제 · 확인 필요는 따라가지 않는다."""
+    unseen: bool = False
+    """direct 일 때만 뜻이 있다: giver 손에서도 그 종류를 봤다 (건넸을 수도 있다) — 넘기는 순간을 선반 카메라가 본 것이 아니라
+    건넴으로 안 치고 물건만 든 손님에게 옮겼다 (후속 98). 판정은 direct 와 같고 적는 말만 다르다."""
     void: bool = False
     """지금 장부로는 성립하지 않는다 (건넨 손님에게 그 물건이 없다 · 두 사람이 한 사람으로 합쳐졌다). rebalance 가 매번 다시 정한다."""
 
@@ -271,6 +287,8 @@ class Customer:
     """지금 계산대 안에 있다면 들어온 시각."""
     last_checkout_ms: float | None = None
     """마지막으로 계산대 안에 있었던 시각."""
+    shelf_checkout_ms: float | None = None
+    """선반 카메라가 이 손님의 발을 계산대 구역 안에서 마지막으로 본 시각 (발목이 보일 때만, 후속 101). 밖에서 보면 None."""
 
     # 출구 구역
     exit_zone: str | None = None
@@ -332,11 +350,11 @@ class Customer:
         """이 손님의 행동 목록 (시간순). 선반 방문마다 하나 + 선반 기록이 없는 집기 행동마다 하나 + 건넴 · 건네받음마다 하나."""
         acts = self.own_actions
         for h in self.gave:
-            acts.append(ShelfAction(person_id=self.person_id, kind="THEIRS" if h.direct else "GIVE", count=-1,
+            acts.append(ShelfAction(person_id=self.person_id, kind=("HELD_BY" if h.unseen else "THEIRS") if h.direct else "GIVE", count=-1,
                                     start_frame=h.frame, end_frame=h.frame, evidence="전체 카메라",
                                     detail=(f"{h.name} — 손님 {h.receiver} 손에서 봄" if h.direct else f"{h.name} → 손님 {h.receiver}")))
         for h in self.got:
-            acts.append(ShelfAction(person_id=self.person_id, kind="MINE" if h.direct else "GET", count=1,
+            acts.append(ShelfAction(person_id=self.person_id, kind=("HOLDS" if h.unseen else "MINE") if h.direct else "GET", count=1,
                                     start_frame=h.frame, end_frame=h.frame, evidence="전체 카메라",
                                     detail=(f"{h.name} — 손에 든 것을 봄 (손님 {h.giver} 에게 적혀 있던 것)" if h.direct
                                             else f"{h.name} ← 손님 {h.giver}")))
@@ -354,6 +372,10 @@ class Customer:
                 reach_frames=tuple((t.start_frame, t.end_frame) for t in group),
             ))
         for h in self.held:
+            if h.sensor is not None:
+                acts.append(ShelfAction(person_id=self.person_id, kind="SENSED", count=h.count, start_frame=h.end_frame,
+                                        end_frame=h.end_frame, evidence="센서", detail=h.name))
+                continue
             acts.append(ShelfAction(person_id=self.person_id, kind="HELD", count=1, start_frame=h.end_frame, end_frame=h.end_frame,
                                     evidence="전체 카메라", detail=h.name))
         return sorted(acts, key=lambda a: a.start_frame)
@@ -399,7 +421,7 @@ class Customer:
                 if act.count:
                     add(UNKNOWN_KIND, act.count)
         for h in self.held:
-            add(h.name, 1)
+            add(h.name, h.count)
         groups = len(_group_by_overlap(self.uncovered_takes))
         if groups:
             add(UNKNOWN_KIND, groups)
@@ -423,9 +445,16 @@ class Customer:
         held = sum(a.count for a in acts if a.kind == "HELD")
         if held:
             parts.append(f"든 것을 봄 {held}개")
-        for direct, items, text in ((True, self.got, "직접 집음 {n}개 ({who} 에게 적혀 있던 것)"), (False, self.got, "건네받음 {n}개 ({who} 에게서)"),
-                                    (True, self.gave, "다른 손님이 집음 {n}개 ({who})"), (False, self.gave, "건넴 {n}개 ({who} 에게)")):
-            some = [h for h in items if h.direct == direct]
+        sensed = [a.count for a in acts if a.kind == "SENSED"]
+        if sensed:
+            parts.append(f"센서가 셈 {sum(sensed):+d}개")
+        for kind, items, text in (("direct", self.got, "직접 집음 {n}개 ({who} 에게 적혀 있던 것)"),
+                                  ("unseen", self.got, "든 것을 보고 옮김 {n}개 ({who} 에게 적혀 있던 것)"),
+                                  ("given", self.got, "건네받음 {n}개 ({who} 에게서)"),
+                                  ("direct", self.gave, "다른 손님이 집음 {n}개 ({who})"),
+                                  ("unseen", self.gave, "다른 손님이 들어 옮김 {n}개 ({who})"),
+                                  ("given", self.gave, "건넴 {n}개 ({who} 에게)")):
+            some = [h for h in items if (("unseen" if h.unseen else "direct") if h.direct else "given") == kind]
             if some:
                 others = sorted({h.giver if items is self.got else h.receiver for h in some})
                 parts.append(text.format(n=len(some), who=", ".join(f"손님 {p}" for p in others)))
@@ -452,6 +481,9 @@ class Customer:
         return max(0, self.taken - self.paid - self.covered_items)
 
 
+CHECKOUT_SEEN_MS = 500.0
+"""선반 카메라가 계산대 구역 안에서 본 것이 이만큼 안이면 매장 카메라의 지금 장면에도 계산대에 있는 것으로 본다.
+두 카메라의 장면 간격 (0.07초쯤) 보다 넉넉히 둔 값 — 점수에 맞춘 값이 아니다."""
 COVER_RECENT_MS = 500.0
 """다른 손님의 마지막 상자를 '방금 본 것'으로 치는 시간 (risk.return_cover_ignore)."""
 
@@ -529,6 +561,8 @@ class CustomerBook:
         for t in (src.last_checkout_ms, dst.last_checkout_ms):
             if t is not None and (dst.last_checkout_ms is None or t > dst.last_checkout_ms):
                 dst.last_checkout_ms = t
+        if src.shelf_checkout_ms is not None and (dst.shelf_checkout_ms is None or src.shelf_checkout_ms > dst.shelf_checkout_ms):
+            dst.shelf_checkout_ms = src.shelf_checkout_ms
         self.rebalance()
 
     # ------------------------------------------------------------------ 건넴
@@ -652,9 +686,9 @@ class CustomerBook:
             # 물건 단위로 센 것(item 이 있는 것)은 물건마다 따로다 — 같은 종류 둘도 그대로 둔다
             first: dict[str, HeldItem] = {}
             for h in sorted(c.held, key=lambda h: h.seen_ms):
-                if h.item is None:
+                if h.item is None and h.sensor is None:
                     first.setdefault(h.name, h)
-            c.held = [h for h in c.held if h.item is not None or first[h.name] is h]
+            c.held = [h for h in c.held if h.item is not None or h.sensor is not None or first[h.name] is h]
         self.rebalance()
         return len(from_a) + len(from_b)
 
@@ -682,11 +716,23 @@ class CustomerBook:
         """[start_ms, until_ms] 에 손에서 처음 본 '든 것'을 모든 손님에게서 지운다 — 그 시간을 덮는 선반 방문이 대신한다."""
         gone = []
         for c in self.customers.values():
-            keep = [h for h in c.held if not start_ms <= h.seen_ms <= until_ms]
-            gone += [h for h in c.held if start_ms <= h.seen_ms <= until_ms]
+            keep = [h for h in c.held if h.sensor is not None or not start_ms <= h.seen_ms <= until_ms]
+            gone += [h for h in c.held if h.sensor is None and start_ms <= h.seen_ms <= until_ms]
             c.held = keep
         self.rebalance()
         return gone
+
+    def drop_sensed(self, events: set[int], unit: int | None = None) -> int:
+        """센서 기록으로 먼저 센 것 가운데 그 기록(번호)을 묶은 방문이 장부에 들어오는 것을 지운다 (fusion.sensor_instant). 지운 개수.
+        unit 을 주면 그 기록 안의 그 한 개만 (주인을 옮길 때)."""
+        n = 0
+        for c in self.customers.values():
+            keep = [h for h in c.held if h.sensor is None or h.sensor[0] not in events or (unit is not None and h.sensor[1] != unit)]
+            n += len(c.held) - len(keep)
+            c.held = keep
+        if n:
+            self.rebalance()
+        return n
 
     def add_shelf_visit(self, visit: ShelfVisit, now_ms: float) -> Customer | None:
         """선반 방문 결과를 그 손님에게 붙인다. 누구 것인지 모르는(번호 0 이하) 변화는 세기만 한다."""
@@ -785,6 +831,9 @@ class CustomerBook:
                     if now_ms - customer.inside_since_ms >= self.config.inside_seconds * 1000.0:
                         customer.seen_inside = True
             in_checkout = any(h.zone_type == ZoneType.CHECKOUT and h.contains_foot for h in hits)
+            if not in_checkout and customer.shelf_checkout_ms is not None:
+                # 매장 카메라에서는 앞사람에게 가려 발 자리가 틀려도, 선반 카메라가 방금 계산대 구역 안에서 발을 봤다 (후속 101)
+                in_checkout = abs(now_ms - customer.shelf_checkout_ms) <= CHECKOUT_SEEN_MS
             customer.at_shelf_overlap = max((h.overlap for h in hits if h.zone_type == ZoneType.SHELF), default=0.0)
             exit_hit = next((h for h in hits if h.zone_type == ZoneType.EXIT and h.contains_foot), None)
 
@@ -815,6 +864,25 @@ class CustomerBook:
                 customer.exit_since_ms = None
             seen[customer.person_id] = customer
         return list(seen.values())
+
+    def shelf_foot(self, person_id: int, now_ms: float, at_checkout: bool) -> None:
+        """선반 카메라가 이 손님의 발 (발목이 보이는 것) 을 봤다 — 계산대 구역 안인지 (후속 101, 사용자 2026-12-08:
+        "선반 카메라에서도 결제 공간을 측정하면 되지 않나? 선반 카메라에서는 안 가리고 잘 보인다").
+
+        계산대에 선 손님이 매장 카메라에서 앞사람에게 가리면 상자 아래 끝이 몸 가운데라 발 자리가 구역 밖으로 튄다 (5차 · 4차 L1
+        17.3초) — 계산대를 떠난 것으로 보여 결제가 다른 손님에게 붙거나 주인이 없어진다. 계산대에 있는지는 두 카메라 가운데
+        하나가 발을 구역 안에서 보면 인정한다. 처음 보는 번호는 만들지 않는다 (손님은 매장 카메라가 만든다)."""
+        customer = self.customers.get(self.resolve(person_id))
+        if customer is None or customer.departed:
+            return
+        if not at_checkout:
+            customer.shelf_checkout_ms = None
+            return
+        customer.shelf_checkout_ms = now_ms
+        if customer.checkout_since_ms is None:
+            customer.checkout_since_ms = now_ms
+        if customer.last_checkout_ms is None or now_ms > customer.last_checkout_ms:
+            customer.last_checkout_ms = now_ms
 
     def dwell_payments(self, now_ms: float, visible: list[Customer]) -> list[PaymentRecord]:
         """payment_mode="dwell": 계산대에 서 있으면 결제, 결제 뒤 상품 쪽으로 가면 취소."""
@@ -858,7 +926,22 @@ class CustomerBook:
                 total += min(n, max(0, other.taken - other.paid))
         return total
 
-    def cover_from_surplus(self, customer: Customer, givers_only: bool = False) -> int:
+    def party(self, customer: Customer) -> list[Customer]:
+        """이 손님과 건넴으로 이어진 다른 손님들 (건넨 쪽 · 받은 쪽 모두, 건너 건너 이어진 손님까지). 없으면 빈 목록.
+        건넴이 아닌 것 (직접 집음 · 든 것을 보고 옮김 — Handover.direct) 은 묶지 않는다."""
+        seen, todo = {customer.person_id}, [customer]
+        while todo:
+            c = todo.pop()
+            for h in c.gave + c.got:
+                if h.direct:
+                    continue
+                for pid in (self.resolve(h.giver), self.resolve(h.receiver)):
+                    if pid not in seen and pid in self.customers:
+                        seen.add(pid)
+                        todo.append(self.customers[pid])
+        return [self.customers[p] for p in sorted(seen) if p != customer.person_id]
+
+    def cover_from_surplus(self, customer: Customer, party_only: bool = False) -> int:
         """남는 결제로 이 손님의 모자란 결제를 메운다 (risk.share_surplus_payments). 메운 개수(이 손님의 covered_items)를 돌려준다.
 
         남는 결제 = 다른 손님이 자기 물건보다 많이 결제한 만큼 + 결제 순간 계산대에 아무도 없어 주인을 못 찾은 결제.
@@ -869,11 +952,13 @@ class CustomerBook:
         need = customer.unpaid
         if need <= 0:
             return 0
-        if givers_only:
-            # 건넨 손님의 남는 결제만 — 건넨 손님이 그 물건 값을 냈다 (남는 결제를 매장 전체로 나누지 않을 때 · 계산대 체류로 어림할 때)
-            givers = {self.resolve(h.giver) for h in customer.got if not h.paid and not h.direct}
-            spare = sum(max(0, c.paid - c.taken) for pid, c in self.customers.items() if pid in givers and c is not customer)
-            spare -= sum(c.covered_items for c in self.customers.values() if c is not customer)
+        if party_only:
+            # 건넴으로 묶인 손님들의 남는 결제만 — 건넨 손님과 받은 손님은 하나로 견준다: 묶음의 물건 합 ↔ 묶음의 결제 합
+            # (사용자 2026-12-07, 후속 99. 전에는 건넨 손님의 남는 결제만 받은 손님을 메웠다 — 받은 손님이 대신 낸 것은 못 메웠다).
+            # 남는 결제를 매장 전체로 나누지 않을 때 · 계산대 체류로 어림할 때 쓴다
+            others = self.party(customer)
+            spare = sum(max(0, c.paid - c.taken) for c in others)
+            spare -= sum(c.covered_items for c in others)
             customer.covered_items = max(0, min(need, spare))
             return customer.covered_items
         spare = sum(max(0, c.paid - c.taken) for c in self.customers.values() if c is not customer)

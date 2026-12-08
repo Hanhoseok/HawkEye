@@ -178,6 +178,10 @@ def load_sensor(path: Path, offset_ms: float, lanes: tuple[str, ...] | None = No
     - REMOVE·ADD 만 (RESYNC 는 개수 변화 0).
     - delta_g 에 개수 변화를 그대로 넣고 unit="count" 로 표시한다 (REMOVE 2 = 2개, 칸 무게와 무관).
     - lanes 를 주면 그 레인만 (예: L3 센서는 못 믿어서 L1·L2 만).
+    - 기록의 '앞 개수'(before)가 그 레인 앞 기록의 '뒤 개수'(after)와 안 이어지면 이어지게 고쳐 읽는다 (후속 96):
+      개수 변화 = 이 기록의 뒤 개수 − 앞 기록의 뒤 개수. 5차 N11: L3 가 2 → 1 로 빠진 뒤 놓음이 '0 → 2 (+2)'로 적혔다 (실제 +1).
+      방향이 뒤집히거나 0 이 되면 적힌 그대로 둔다. 앞 기록의 뒤 개수는 판정에 안 넣는 줄(RESYNC · 영상 밖 · 안 쓰는 레인)도 따라간다
+      — 그 줄들도 개수를 바꾼다. 실시간 쪽(src/inputs/live_feeds.py sensor_event)과 같은 규칙.
     """
     import csv
 
@@ -186,13 +190,23 @@ def load_sensor(path: Path, offset_ms: float, lanes: tuple[str, ...] | None = No
     if not path.exists():
         return []
     out = []
+    last: dict[str, int] = {}     # 레인마다 앞 기록의 뒤 개수
     with path.open(encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
+            before, after = (r.get("before") or "").strip(), (r.get("after") or "").strip()
+            prev = last.get(r["lane"])
+            if after:
+                last[r["lane"]] = int(float(after))
             if str(r.get("in_video", "1")).strip() != "1" or r["event"] not in ("REMOVE", "ADD"):
                 continue
             if lanes and r["lane"] not in lanes:
                 continue
+            delta = float(r["delta"])
+            if after and before and prev is not None and int(float(before)) != prev:
+                fixed = int(float(after)) - prev
+                if fixed * delta > 0:
+                    delta = float(fixed)
             start = (r.get("start_sec") or "").strip()      # 변화 시작 시각 (센서가 줬을 때만, 1.3 이상)
-            out.append(SensorEvent(float(r["time_sec"]) * 1000.0 + offset_ms, r["lane"], float(r["delta"]), 1.0,
+            out.append(SensorEvent(float(r["time_sec"]) * 1000.0 + offset_ms, r["lane"], delta, 1.0,
                                    unit="count", start_ms=float(start) * 1000.0 + offset_ms if start else None))
     return out

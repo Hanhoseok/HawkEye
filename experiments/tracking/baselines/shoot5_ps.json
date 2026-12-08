@@ -396,6 +396,37 @@
   ]
  },
  {
+  "pair": "L1",
+  "verdicts": [
+   "CLEAR",
+   "HIGH_RISK",
+   "CLEAR"
+  ],
+  "correct": true,
+  "people": 3,
+  "people_ok": true,
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "CLEAR",
+   "2": "HIGH_RISK",
+   "3": "CLEAR"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "CLEAR"
+   ],
+   [
+    "2",
+    "HIGH_RISK"
+   ],
+   [
+    "3",
+    "CLEAR"
+   ]
+  ]
+ },
+ {
   "pair": "N01",
   "verdicts": [
    "CLEAR"
@@ -645,6 +676,25 @@
    [
     "2",
     "CLEAR"
+   ]
+  ]
+ },
+ {
+  "pair": "S1",
+  "verdicts": [
+   "HIGH_RISK"
+  ],
+  "correct": true,
+  "people": 1,
+  "people_ok": true,
+  "no_verdict": false,
+  "last_verdicts": {
+   "1": "HIGH_RISK"
+  },
+  "verdict_owners": [
+   [
+    "1",
+    "HIGH_RISK"
    ]
   ]
  },

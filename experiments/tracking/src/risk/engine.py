@@ -265,7 +265,7 @@ class RiskEngine:
             if h.paid or h.direct or other is None or not other.departed or other.person_id in out:
                 continue   # 직접 집은 것(direct)은 건넨 것이 아니다 — 확인 필요를 붙이지 않는다
             shares = self.config.share_surplus_payments and self.config.payment_mode == "feed"
-            self.book.cover_from_surplus(other, givers_only=not shares)
+            self.book.cover_from_surplus(other, party_only=not shares)
             if other.unpaid > 0:
                 out.append(other.person_id)
         return out
@@ -330,8 +330,9 @@ class RiskEngine:
         shares = self.config.share_surplus_payments and self.config.payment_mode == "feed"
         if shares:
             covered = self.book.cover_from_surplus(customer)
-        elif any(not h.direct for h in customer.got):
-            covered = self.book.cover_from_surplus(customer, givers_only=True)   # 건넨 손님이 낸 결제는 건넨 물건을 메운다 (후속 70)
+        elif self.book.party(customer):
+            # 건넴으로 묶인 손님은 하나로 견준다 — 묶음의 남는 결제가 이 손님의 모자란 결제를 메운다 (후속 70 · 99)
+            covered = self.book.cover_from_surplus(customer, party_only=True)
         else:
             covered = 0
         unpaid = customer.unpaid
@@ -376,6 +377,12 @@ class RiskEngine:
                 level = RiskLevel.REVIEW
                 reason += (" — 건넨 물건이 결제 없이 나감 (받은 사람: "
                            + ", ".join(f"손님 {p}" for p in took) + ") — 확인 필요")
+        party = self.book.party(customer)
+        if party:
+            # 건넨 손님 + 받은 손님을 하나로 견준 것을 적는다: 묶음의 물건 합 / 결제 합 (사용자 2026-12-07, 후속 99)
+            group = sorted([customer] + party, key=lambda c: c.person_id)
+            reason += (" — 건넴으로 묶어 견줌 (" + " · ".join(f"손님 {c.person_id}" for c in group)
+                       + f": 물건 {sum(c.taken for c in group)} / 결제 {sum(c.paid for c in group)})")
         if how:
             reason += f" — {how}"
         return RiskEvent(

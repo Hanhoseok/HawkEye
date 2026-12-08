@@ -87,17 +87,32 @@ class JsonlTail:
 
 
 def sensor_event(row: dict, start_s: float, delay_s: float = 0.0,
-                 lanes: tuple[str, ...] | None = None) -> SensorEvent | None:
+                 lanes: tuple[str, ...] | None = None, last: dict[str, int] | None = None) -> SensorEvent | None:
     """센서 기록 한 줄 → SensorEvent (개수 단위). 중계본({"sent", "data": …})과 shelf_monitor 원본을 다 받는다.
-    ADD · REMOVE 만 (RESYNC 는 개수 변화 0 — 녹화본 판정 shoot3_eval.load_sensor 와 같다)."""
+    ADD · REMOVE 만 (RESYNC 는 개수 변화 0 — 녹화본 판정 shoot3_eval.load_sensor 와 같다).
+
+    last (레인 → 앞 기록의 뒤 개수) 를 주면 기록을 이어 읽는다 (후속 96, 녹화본과 같은 규칙): 이 기록의 앞 개수가 그 레인 앞 기록의
+    뒤 개수와 다르면 개수 변화 = 이 기록의 뒤 개수 − 앞 기록의 뒤 개수. 방향이 뒤집히거나 0 이 되면 적힌 그대로. last 는 판정에 안 넣는
+    줄(RESYNC · 안 쓰는 레인)도 따라간다."""
     data = row.get("data") if isinstance(row.get("data"), dict) else row
-    if data.get("message_type") != "EVENT" or data.get("event") not in ("ADD", "REMOVE"):
+    if data.get("message_type") != "EVENT":
+        return None
+    prev = None
+    if last is not None and data.get("lane_id") is not None and data.get("current_count") is not None:
+        prev = last.get(f"L{data['lane_id']}")
+        last[f"L{data['lane_id']}"] = int(data["current_count"])
+    if data.get("event") not in ("ADD", "REMOVE"):
         return None
     if data.get("previous_count") is None or data.get("current_count") is None or data.get("lane_id") is None:
         return None
     lane = f"L{data['lane_id']}"
     if lanes and lane not in lanes:
         return None
+    delta = int(data["current_count"]) - int(data["previous_count"])
+    if prev is not None and int(data["previous_count"]) != prev:
+        fixed = int(data["current_count"]) - prev
+        if fixed * delta > 0:
+            delta = fixed
     logged = _epoch(data.get("pc_time"))
     sent = row.get("sent") if isinstance(row.get("sent"), (int, float)) else None
     at = sent if sent is not None else logged
@@ -108,7 +123,7 @@ def sensor_event(row: dict, start_s: float, delay_s: float = 0.0,
     if started is not None and logged is not None:
         start_ms = (at - max(0.0, logged - started) - start_s + delay_s) * 1000.0
     return SensorEvent((at - start_s + delay_s) * 1000.0, lane,
-                       float(int(data["current_count"]) - int(data["previous_count"])), 1.0,
+                       float(delta), 1.0,
                        unit="count", start_ms=start_ms)
 
 
@@ -135,15 +150,17 @@ class LiveSensorFeed:
         self.tail, self.delay_s, self.lanes = tail, delay_s, lanes
         self.start_s = 0.0
         self.seen = 0
+        self.last: dict[str, int] = {}     # 레인 → 앞 기록의 뒤 개수 (기록을 이어 읽는 데 쓴다)
 
     def start(self, start_s: float) -> None:
         self.start_s = start_s
+        self.last = {}
         self.tail.start()
 
     def poll(self) -> list[SensorEvent]:
         out = []
         for row in self.tail.poll():
-            e = sensor_event(row, self.start_s, self.delay_s, self.lanes)
+            e = sensor_event(row, self.start_s, self.delay_s, self.lanes, self.last)
             if e is not None and e.time_ms >= 0.0:
                 out.append(e)
         self.seen += len(out)

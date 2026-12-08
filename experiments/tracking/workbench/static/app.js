@@ -27,6 +27,7 @@ const ZONE_NAME = { shelf: "선반 앞", counter: "계산대", door: "출구", o
 const ZONE_COLOR = { SHELF: "#f08c00", CHECKOUT: "#0ca678", EXIT: "#e03131", OUTSIDE: "#868e96", OTHER: "#4c6ef5" };
 const LEVEL_NAME = { HIGH_RISK: "경보", REVIEW: "확인 필요", CLEAR: "통과" };
 const OUTCOME_TONE = { hit: "ok", pass: "ok", miss: "bad", false_alarm: "bad", no_verdict: "warn" };
+const toneOf = c => c.unscored ? "info" : OUTCOME_TONE[c.outcome];   // 정답을 모르는 짝은 맞음 · 틀림 색을 안 쓴다
 
 const view = document.getElementById("view");
 const crumbs = document.getElementById("crumbs");
@@ -114,7 +115,7 @@ async function loadIndex() {
 /* ------------------------------------------------------------------ 갤러리 */
 const FILTERS = [
   ["all", "전체", () => true],
-  ["wrong", "틀린 것", c => !c.correct],
+  ["wrong", "틀린 것", c => !c.correct && !c.unscored],
   ["silent", "판정 없음", c => c.no_verdict],
   ["labeled", "정답 적은 것", c => Boolean(c.labeled)],
   null,
@@ -178,7 +179,7 @@ function drawGallery(index) {
       stat("맞은 영상", t.correct, t.n, `판정이 실제로 나와서 맞은 것은 ${t.correct_decided}`),
       stat("절도를 잡음", theft.correct, theft.n, `정상 ${normal.correct}/${normal.n} · 복합 ${complex.correct}/${complex.n}`),
       stat("판정이 안 나온 영상", t.no_verdict, t.n, "영상이 끝날 때 손님이 아직 화면에 있음"),
-      stat("손님 수 맞음", t.people_ok, t.people_n, "정답표의 손님 수와 비교"),
+      stat("손님 수 맞음", t.people_ok, t.people_n, t.people_n ? "정답표의 손님 수와 비교" : "손님 수 정답이 아직 없음"),
       labelStat(t.labeled, t.n)));
     kids.push(h("div", { class: "filters" }, FILTERS.map(f => f === null ? h("span", { class: "gap" }) :
       h("button", { class: "chip", "aria-pressed": String(app.filter === f[0]), onclick: () => { app.filter = f[0]; drawGallery(index); } },
@@ -220,7 +221,7 @@ function stat(k, a, b, s) {
 }
 
 function card(c, index) {
-  const tone = OUTCOME_TONE[c.outcome];
+  const tone = toneOf(c);
   const meta = [`손님 ${c.people}명`];
   if (c.link_pct != null) meta.push(`짝 ${c.link_pct}%`);
   meta.push(`물건 ${c.taken}개`);
@@ -340,7 +341,7 @@ class Player {
     view.replaceChildren(
       h("div", { class: "head" },
         h("h1", {}, s.pair), h("span", { class: "tag" }, s.set_name),
-        h("span", { class: `pill ${OUTCOME_TONE[s.outcome]}` }, s.headline),
+        h("span", { class: `pill ${toneOf(s)}` }, s.headline),
         h("span", { class: "muted" }, s.reason),
         this.draft ? null : h("div", { class: "nav" },
           h("button", { class: "btn", disabled: i <= 0, onclick: () => go(-1) }, "‹ 이전 영상"),
@@ -564,13 +565,14 @@ class Player {
   itemsOf(pid) {
     let n = 0;
     for (const a of this.data.actions) if (a.pid === pid && a.end <= this.t) n += a.count;
-    // 손에 든 것을 보고 먼저 센 것: 확정한 때부터, 그 시간을 덮는 선반 방문이 끝날 때까지 (그 뒤는 위 행동의 개수가 대신한다).
+    // 먼저 센 것 (손에 든 것을 봄 · 센서 기록이 옴): 센 때부터, 선반 방문이 끝날 때까지 (그 뒤는 위 행동의 개수가 대신한다).
+    // 같은 종류의 센서 기록이 오면 카메라가 센 줄은 거기서 끝나고 센서 줄이 잇는다.
     // 끝까지 방문으로 안 바뀐 것은 행동 목록에 '든 것을 봄'으로 이미 들어 있다.
     for (const h of this.data.held || []) {
       if (h.pid !== pid || !h.counted || h.until === null || h.ms > this.t || this.t >= h.until) continue;
       // 방문의 끝과 행동의 끝은 반올림이 달라 몇 ms 어긋난다 — 그 방문의 행동이 이미 세어졌으면 겹쳐 세지 않는다
       if (this.data.actions.some(a => a.pid === pid && a.end <= this.t && Math.abs(a.end - h.until) < 100)) continue;
-      n += 1;
+      n += h.count ?? 1;   // 센서 기록으로 먼저 센 것은 꺼냄 +1 · 되돌림 -1 (카메라가 본 것은 늘 +1)
     }
     // 가진 개수는 결과 값이다 — 0 아래로 안 내려간다. 건넴(-1)은 받은 손님 손에서 본 때에 적히고, 그 물건을 집은 것(+1)은
     // 선반 방문이 끝난 때에 적힌다. 그 사이를 그대로 더하면 -1 로 보였다 (4차 N09 8.6 ~ 10.1초).
