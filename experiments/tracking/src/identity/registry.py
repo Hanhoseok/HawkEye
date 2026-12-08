@@ -162,7 +162,8 @@ class IdentityRegistry:
         """오래 끊겼다 되살아나 신원을 다시 판정해야 하는 track -> 그 번호가 갖고 있던 신원."""
         self._alias: dict[int, int] = {}
         self.merges: list[dict] = []
-        """나중에 합친 기록. {"from": 없어진 신원, "into": 남은 신원, "frame", "similarity"}"""
+        """나중에 합친 기록. {"from": 없어진 신원, "into": 남은 신원, "frame", "similarity"}.
+        "why": "second_box" 가 붙은 것은 포개진 채 태어난 신원을 이어받은 것이다 (_succeed, 후속 105 — similarity 는 태어날 때의 한 장 유사도)"""
         self._next_person_id = 1
         self._min_bbox_px: float | None = None
         self.promotions: list[dict] = []
@@ -176,6 +177,9 @@ class IdentityRegistry:
         """자리를 건너뛴 track -> 그 번호가 갖고 있던 신원. 신원이 다시 정해질 때까지 그 신원에는 번호·위치 가산점을 주지 않는다."""
         self.jumps: list[dict] = []
         """끊겼다 돌아오며 자리를 건너뛰어 다시 판정하게 된 기록. {"track", "ms", "person": 갖고 있던 신원, "gap_ms"}"""
+        self._born_in: dict[int, tuple[int, float]] = {}
+        """이미 보이는 신원의 상자에 포개진 채 태어난 새 신원 -> (그 신원, 태어날 때 그 신원과의 생김새 유사도). 그 신원이 곧바로 사라져
+        돌아오지 않으면 같은 사람으로 합친다 (_succeed, 후속 105)."""
         self.duplicates: list[dict] = []
         """한 장면에 같은 신원을 가진 상자가 둘 이상이라 신원을 내려놓게 한 기록.
         {"track", "ms", "person", "kept": 신원을 지킨 track, "likeness"·"kept_likeness": 그 신원 평균 외형과의 유사도(못 뽑으면 None)}"""
@@ -473,8 +477,11 @@ class IdentityRegistry:
                 continue
 
             if person_id is None:
+                host = self._host_of(obs, None if self._at_edge(obs, frame) else emb, visible)
                 person_id = self._next_person_id
                 self._next_person_id += 1
+                if host is not None:
+                    self._born_in[person_id] = host
                 self._people[person_id] = _Person(
                     recent=deque(maxlen=cfg.swap_check_samples),
                     person_id=person_id,
@@ -518,6 +525,8 @@ class IdentityRegistry:
         for person in grown:
             if person.person_id in self._people and self._late_merge(person, frame) is not None:
                 merged = True
+        if self._born_in and self._succeed(frame):
+            merged = True
         if merged:
             results = [
                 replace(o, person_id=self.resolve(o.person_id)) if o.person_id > 0 else o
@@ -600,6 +609,57 @@ class IdentityRegistry:
             {"from": person.person_id, "into": best_id, "frame": frame.index, "similarity": best_sim}
         )
         return best_id
+
+    def _host_of(self, obs: TrackObservation, look: np.ndarray | None, visible: list[TrackObservation]) -> tuple[int, float] | None:
+        """새 신원이 되려는 상자 obs 가 **그 사람 위의 두 번째 상자일 수 있는** 이미 보이는 신원 → (신원, 생김새 유사도). 없으면 None.
+
+        조건: 그 신원의 상자와 포개져 있고 (nested_hold_overlap 이상), obs 의 생김새가 그 신원과 **생김새만으로** 대조 기준
+        (match_threshold) 을 넘는다 — 그 신원이 이 장면에 보이지 않았다면 obs 는 그 신원에 이어졌을 상자다. 여럿이면 가장 닮은 쪽.
+        여기 오는 상자는 관절로는 '다른 사람' 이라고 읽힌 것이다 (아니면 포개짐 보류에 걸렸다). 관절이 멀다는 것은 두 상자가 다른 것을
+        덮는다는 뜻이지 사람이 둘이라는 뜻이 아니다 — 그 신원의 상자가 사람과 옆의 가구를 함께 덮은 늘어난 상자면 관절이 가구에 찍힌다
+        (5차 T03 12.96초: 문 앞 의자까지 덮은 상자 ↔ 윗몸 상자, 포개짐 1.00 · 관절 0.78 · 생김새 0.73).
+        look 이 None (화면 끝에 걸려 몸이 잘린 상자 · 외형을 못 뽑음) 이면 근거가 없다. 나중에 합치기의 겹침 봐주기가 꺼져 있으면 안 쓴다."""
+        cfg = self.config
+        if look is None or cfg.nested_hold_overlap <= 0 or not cfg.late_merge_enabled or cfg.late_merge_overlap_seconds <= 0:
+            return None
+        best: tuple[int, float] | None = None
+        for other in visible:
+            host = self._people.get(self._track_to_person.get(other.track_id, -1))
+            if host is None or self._nested(obs.bbox, other.bbox) < cfg.nested_hold_overlap:
+                continue
+            sim = host.similarity(look)
+            if sim >= cfg.match_threshold and (best is None or sim > best[1]):
+                best = (host.person_id, sim)
+        return best
+
+    def _succeed(self, frame: Frame) -> bool:
+        """포개진 채 태어난 새 신원(_born_in)을, 포개져 있던 그 신원이 곧바로 사라져 돌아오지 않으면 그 신원에 합친다 (후속 105).
+
+        한 사람에게 상자가 둘 나와 옛 번호가 틀린 상자를 쥔 채 끊기면, 맞는 상자는 새 신원으로 남았다 — 그 신원이 그 장면에 '보이는 중'
+        이라 대조에서 빠지기 때문이다. 손님이 문 앞에서 이렇게 갈리면 문을 나간 것은 새 신원이라 나감이 안 잡혔다 (5차 T03).
+        때의 조건은 나중에 합치기(_late_merge)의 겹침 봐주기와 같다 (late_merge_overlap_seconds):
+          - 그 신원이 새 신원이 태어난 뒤 그 시간 안에 사라졌다. 그보다 오래 함께 보였으면 두 사람이다 — 버린다.
+          - 그 사이 함께 보인 장면에서는 두 상자가 늘 포개져 있었다. 한 장면이라도 따로 보였으면 두 사람이다 — 버린다.
+          - 그 신원이 사라진 지 그 시간이 지났다. 한두 장면 끊긴 것만으로는 합치지 않는다.
+        생김새는 태어날 때 본 것 (_host_of) 을 쓴다 — 나중에 합치기처럼 사진을 10장 모을 때까지 기다리면 그 전에 나가 버린다."""
+        overlap_ms = self.config.late_merge_overlap_seconds * 1000.0
+        merged = False
+        for new_id, (host_id, look) in list(self._born_in.items()):
+            person, host = self._people.get(new_id), self._people.get(self.resolve(host_id))
+            apart = (person is not None and host is not None and person.last_seen_ms == host.last_seen_ms == frame.pts_ms
+                     and self._nested(person.last_bbox, host.last_bbox) < self.config.nested_hold_overlap)
+            if (person is None or host is None or host is person or apart
+                    or host.last_seen_ms >= person.first_seen_ms + overlap_ms):
+                del self._born_in[new_id]      # 이미 합쳐졌다 / 따로 보였다 / 함께 오래 보였다 — 두 사람
+                continue
+            if frame.pts_ms - host.last_seen_ms < overlap_ms:
+                continue                       # 아직 모른다 — 잠깐 끊긴 것일 수 있다
+            del self._born_in[new_id]
+            self._absorb(host.person_id, person)
+            self.merges.append({"from": new_id, "into": host.person_id, "frame": frame.index, "similarity": look,
+                                "why": "second_box"})
+            merged = True
+        return merged
 
     def _absorb(self, into_id: int, person: _Person) -> None:
         """person 을 into 신원에 합친다. 이후 person 의 track 은 into 로 나간다."""
