@@ -314,7 +314,7 @@ def test_pair_scored_by_name_says_where_the_answer_came_from():
 
 
 def test_pair_with_unknown_answer_is_shown_without_right_or_wrong():
-    """5차 L1 · S1: 정답표에도 없고 이름으로도 종류를 모른다 — 맞음 · 틀림을 말하지 않는다."""
+    """정답표에 줄이 없고 이름으로도 종류를 모르는 짝 (L1 같은 이름) — 맞음 · 틀림을 말하지 않는다."""
     s = analyze(make(pair="L1", truth=name_truth("L1")), result(expected="CLEAR", outcome="pass", correct=True, correct_last=True))
     assert s["unscored"] and s["set"] is None and s["set_name"] == "채점 안 함" and s["headline"] == "채점 안 함"
     verdict = s["lenses"]["verdict"]

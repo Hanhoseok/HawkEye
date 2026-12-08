@@ -11,7 +11,8 @@
   방식: 4 · 5차 v(영상만)·s(센서 — 4차 L1,L2 · 5차 L1~L3)·p(결제 로그)·ps(센서+결제), 3차 v·p(결제 — 사람이 찍은 라벨), 2차 v·p.
   센서 방식은 4 · 5차에만 있다 — 3차는 센서 로그를 판정에 안 쓴다 (사용자 2026-11-27, 후속 84. 3차의 s · ps 기준은 지웠다).
   5차 센서는 세 레인 모두 쓴다 (정상 · 복합 31편 모두 결제 로그와 같다: labels/store01_shoot5/log_balance.csv). 4차 L3 는 못 믿어 뺀다.
-- 정답표가 없고 이름 첫 글자로도 종류를 모르는 짝(5차 L1 · S1)은 판정 요약처럼 기준에서 뺀다 (dual_eval.summarize 의 unscored).
+- 정답표에 줄이 없고 이름 첫 글자로도 종류를 모르는 짝은 판정 요약처럼 기준에서 뺀다 (dual_eval.summarize 의 unscored).
+  5차 L1 · S1 은 2026-12-08 에 정답표(labels/store01_shoot5/truth.csv)에 적어 채점한다 — 그 전에 만든 기준에는 두 짝이 없다.
 - 실행 기록: 기본 실행 폴더(4차 outputs/dual_eval_shoot4, 3차 outputs/dual_eval_shoot3_prod — 상품 모델 기록 (후속 56), 2차 outputs/dual_eval_pose3,
   5차 outputs/dual_eval_shoot5). --replay 는 그 폴더의 저장분(cache)으로
   outputs/regress_tmp_shoot<N> 에 관찰 층을 다시 계산한 뒤 거기서 판정한다 (docs/replay-cache.md).

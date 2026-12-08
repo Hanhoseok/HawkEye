@@ -160,7 +160,8 @@ PROFILES = {
                payment="결제 로그 (POS)", sensor_lanes=("L1", "L2"), payments=True,
                note="센서 로그(L1 · L2)와 결제 로그(POS)를 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 쓰고 카메라와 결제 로그로 셉니다."),
     # 5차(2026-12-02)도 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 ~ L3, shoots.Shoot.sensor_lanes) + 결제 로그 (후속 89 의 기준, 40 / 41).
-    # 정답표(truth.csv)가 아직 없다 — 세트 · 정답은 이름 첫 글자로 매기고, 이름으로도 모르는 L1 · S1 은 채점에서 뺀다 (dual_eval.summarize 와 같게).
+    # 정답표(truth.csv)에는 이름으로 종류를 모르는 L1 · S1 두 줄만 있다 (2026-12-08, 센서 · 결제 로그 + 두 카메라 장면으로 확인 — 둘 다 절도).
+    # 나머지 41편은 정답표에 줄이 없어 세트 · 정답을 이름 첫 글자로 매긴다 (dual_eval.score 와 같게).
     # 수치 조정은 안 켰다: 적용한 값 파일이 생기면 5차 기준 점수(baselines/shoot5_*)가 그 값으로 바뀐다 — 켤지는 사용자가 정한다 (4차는 2026-11-23 에 켬).
     5: Profile(5, "5차 촬영", ROOT / "outputs" / "dual_eval_shoot5", ROOT / "labels" / "store01_shoot5",
                ROOT / "zones" / "store01_shoot5", OUT / "shoot5", ROOT / "configs" / "store01_shoot5_judge.yaml",
@@ -168,8 +169,8 @@ PROFILES = {
                                         ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
                 ROOT / "outputs" / "sync_floor_shoot5" / "register.csv"), False,
                payment="결제 로그 (POS)", sensor_lanes=("L1", "L2", "L3"), payments=True, can_tune=False,
-               note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표가 아직 없어 정답은 이름 첫 글자(T = 절도)로 매기고, "
-                    "L1 · S1 은 채점에서 뺍니다. 손님 수 정답도 없습니다. 수치 조정은 아직 안 켰습니다."),
+               note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표에는 L1 · S1 두 편만 있고 (둘 다 절도), "
+                    "나머지 41편의 정답은 이름 첫 글자(T = 절도)로 매깁니다. 손님 수 정답도 그 두 편에만 있습니다. 수치 조정은 아직 안 켰습니다."),
 }
 """열쇠는 보기 번호 — 주소(#/3)와 요청(?shoot=3)에 쓴다. 회차의 기본 기록은 회차 번호 그대로이고,
 같은 회차의 다른 기록(견줘 보기)은 다른 번호를 쓴다 (Profile.shoot 는 그대로 회차)."""
@@ -241,7 +242,7 @@ def natural(pair: str) -> tuple:
 
 
 SET_BY_NAME = {"N": "normal", "T": "theft", "C": "complex"}
-"""정답표가 없는 짝의 세트 — 이름 첫 글자 (dual_eval.kind 와 같은 갈래). 그 밖의 글자(5차 L1 · S1)는 모름."""
+"""정답표에 줄이 없는 짝의 세트 — 이름 첫 글자 (dual_eval.kind 와 같은 갈래). 그 밖의 글자(L1 · S1 같은 이름)는 모름 — 정답표에 적어야 채점한다."""
 
 
 def name_truth(pair: str) -> dict:
@@ -432,7 +433,7 @@ class Builder:
         table = c["SyncTable"].load(de.LABELS / "sync.csv")
         band = de.load_band_map()
         truth = {}
-        if (de.LABELS / "truth.csv").exists():      # 정답표가 아직 없는 회차(5차)는 이름 첫 글자로 매긴다 (dual_eval.score)
+        if (de.LABELS / "truth.csv").exists():      # 정답표에 줄이 없는 짝은 이름 첫 글자로 매긴다 (dual_eval.score) — 5차는 L1 · S1 두 줄만 있다
             with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
                 truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
                          for r in c["csv"].DictReader(f)}
