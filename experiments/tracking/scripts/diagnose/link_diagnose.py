@@ -722,9 +722,9 @@ def main() -> int:
     de.set_profile(args.shoot)
     _BASE_SET[:] = args.set
     de.OVERRIDES[:] = args.set
-    if args.what == "check" and args.shoot < 3:
+    if args.what == "check" and not de.per_clip():
         ap.error("check 는 --shoot 3 · 4 에서만 (두 카메라 모두 바닥 지도가 있어야 기준을 만들 수 있다)")
-    if args.shoot >= 3:
+    if de.per_clip():
         {"why": why, "fit": fit3, "try": try3, "check": check3, "gate": gate, **AB}[args.what]()
     else:
         {"why": why, "fit": fit, "try": try_all, "gate": gate, **AB}[args.what]()

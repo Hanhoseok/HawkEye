@@ -247,13 +247,13 @@ def main() -> int:
     ap.add_argument("--redo", action="store_true", help="--all 에서 manual 짝도 다시")
     ap.add_argument("--status", action="store_true", help="확인 진행 상황만 출력")
     args = ap.parse_args()
-    args.table = args.table or str(shoots.get(args.shoot).labels / "sync.csv" if args.shoot >= 3 else TABLE)
-    if args.shoot >= 3 and args.suggest_all:
+    args.table = args.table or str(shoots.get(args.shoot).labels / "sync.csv" if shoots.per_clip(args.shoot) else TABLE)
+    if shoots.per_clip(args.shoot) and args.suggest_all:
         ap.error("3차 촬영의 자동 추정은 scripts/sync_floor.py estimate 를 쓴다 (발 위치)")
 
     table = SyncTable.load(args.table)
     model = None
-    if args.suggest_all or (args.shoot == 2 and args.pair and not args.no_suggest and table.offset_ms(args.pair) is None):
+    if args.suggest_all or (not shoots.per_clip(args.shoot) and args.pair and not args.no_suggest and table.offset_ms(args.pair) is None):
         from ultralytics import YOLO
         model = YOLO(str(ROOT / "yolov8n.pt"))
 
@@ -283,7 +283,7 @@ def main() -> int:
             start = row.offset_ms if row else 0.0
             print(f"\n[{k}/{len(todo)}] {pair}: {row.method if row else '(표에 없음)'} {start:+.0f}ms"
                   + (f"\n   {row.note}" if row and row.note else ""))
-            if row is None and args.shoot == 2 and not args.no_suggest:
+            if row is None and not shoots.per_clip(args.shoot) and not args.no_suggest:
                 if model is None:
                     from ultralytics import YOLO
                     model = YOLO(str(ROOT / "yolov8n.pt"))
@@ -305,7 +305,7 @@ def main() -> int:
     if not args.pair:
         ap.error("짝 이름, --all, --status 또는 --suggest-all 이 필요합니다")
     start = table.offset_ms(args.pair)
-    if start is None and args.shoot >= 3:
+    if start is None and shoots.per_clip(args.shoot):
         print(f"{args.pair}: 표에 시작값 없음 — 0 에서 시작 (먼저 sync_floor.py estimate 권장)")
         start = 0.0
     if start is None:

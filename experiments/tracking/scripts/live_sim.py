@@ -244,7 +244,7 @@ def main() -> int:
         used_lanes = dual_eval.use_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
         skip = {"angle1": max(0.0, offset), "angle0": max(0.0, -offset)}
         times = {}
-        if args.shoot >= 3:
+        if dual_eval.per_clip():
             import clip_inputs
             video, ref = sync_pair.pair_files(pair, args.shoot)
             for cam, path in (("angle0", video), ("angle1", ref)):
@@ -270,7 +270,7 @@ def main() -> int:
                                        alert_sink=recording_alerts(cfg, out_root / pair / "alerts.jsonl") if args.alerts else None)
         if fake:
             pipe.on_start.append(fake.start)
-        if args.shoot >= 3:
+        if dual_eval.per_clip():
             pipe.judge.detail_point = dual_eval.detail_point_for(pair)   # judge 단계와 같게 (카메라 움직임 되돌림)
         lag: dict[str, list[float]] = {}
 
