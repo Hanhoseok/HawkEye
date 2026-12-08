@@ -13,23 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-
-def overlap(a, b) -> float:
-    """두 상자가 겹친 넓이 ÷ 작은 상자 넓이."""
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
-    return w * h / small if small > 0 else 0.0
-
-
-def covered(mine, other) -> float:
-    """mine 상자 넓이 가운데 other 가 덮은 비율."""
-    w = min(mine[2], other[2]) - max(mine[0], other[0])
-    h = min(mine[3], other[3]) - max(mine[1], other[1])
-    area = (mine[2] - mine[0]) * (mine[3] - mine[1])
-    return w * h / area if w > 0 and h > 0 and area > 0 else 0.0
+from ..core.boxes import covered, overlap  # noqa: F401 — 이 모듈의 이름으로도 쓴다
 
 
 @dataclass

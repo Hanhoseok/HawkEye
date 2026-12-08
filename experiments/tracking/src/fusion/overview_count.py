@@ -28,6 +28,8 @@ from __future__ import annotations
 from collections import Counter, deque
 from dataclasses import dataclass
 
+from ..core.boxes import iou as _box_iou
+
 SCORE = 0.25
 MERGE = 0.4
 STABLE_MS = 600.0
@@ -46,11 +48,8 @@ def center(item: list) -> tuple[float, float]:
 
 
 def iou(a: list, b: list) -> float:
-    w = min(a[3], b[3]) - max(a[1], b[1])
-    h = min(a[4], b[4]) - max(a[2], b[2])
-    inter = max(0.0, w) * max(0.0, h)
-    union = (a[3] - a[1]) * (a[4] - a[2]) + (b[3] - b[1]) * (b[4] - b[2]) - inter
-    return inter / union if union > 0 else 0.0
+    """상품 상자 둘 ([종류, x1, y1, x2, y2, 점수]) 의 겹친 넓이 ÷ 합친 넓이."""
+    return _box_iou(a[1:5], b[1:5])
 
 
 def merge(items: list, limit: float = MERGE) -> list:

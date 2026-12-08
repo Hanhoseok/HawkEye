@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import dual_eval as de  # noqa: E402
 from sync_pair import SyncTable  # noqa: E402
+from src.core.boxes import covered, overlap  # noqa: E402
 
 OVERLAP = 0.5
 """상자 겹침 기준 — fusion.swap_overlap 과 같은 값. 정상 영상으로 맞춘 값이 아니다 (한계 A-15)."""
@@ -51,23 +52,6 @@ MIN_EPISODE_S = 0.2
 CAMS = {"angle1": "전체", "angle0": "선반"}
 OTHER = {"angle1": "angle0", "angle0": "angle1"}
 KINDS = ("갈라 봄", "함께 헷갈림", "두 사람이 안 보임")
-
-
-def overlap(a, b) -> float:
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
-    return w * h / small if small > 0 else 0.0
-
-
-def covered(mine, other) -> float:
-    """mine 상자 넓이 가운데 other 가 덮은 비율."""
-    w = min(mine[2], other[2]) - max(mine[0], other[0])
-    h = min(mine[3], other[3]) - max(mine[1], other[1])
-    area = (mine[2] - mine[0]) * (mine[3] - mine[1])
-    return w * h / area if w > 0 and h > 0 and area > 0 else 0.0
 
 
 def camera_states(frames: list[tuple[float, list[tuple[int, tuple]]]]) -> list[tuple[float, str]]:
