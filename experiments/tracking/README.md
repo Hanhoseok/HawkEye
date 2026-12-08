@@ -188,7 +188,7 @@ configs/store01_dual_judge.yaml  (있을 때만) 분석 도구의 수치 조정�
 configs/store01_shoot3_judge.yaml  (있을 때만) 같은 것의 3차 촬영 몫 — `dual_eval.py --shoot 3` 과 분석 도구의 3차가 읽는다 (4차는 store01_shoot4_judge.yaml)
 zones/                     카메라별 구역 파일 (SHELF / CHECKOUT / EXIT / OUTSIDE), store01_dual/ 은 카메라 2대(바닥 지도·칸), store01_shoot3/ · store01_shoot4/ 는 3 · 4차 촬영
 src/
-  core/                    types.py(층 사이 형식) · config.py(설정) · protocols.py(인터페이스)
+  core/                    types.py(층 사이 형식) · config.py(설정) · protocols.py(인터페이스) · boxes.py(상자 겹침 셈)
   inputs/                  영상 읽기, 두 카메라 시차(sync.py), 실시간 입력(live_source.py), 서버에 쌓이는 센서 · 결제 기록 읽기(live_feeds.py), 영상 파일의 소리 읽기(audio_read.py — 결제 소리 · 소리로 시차 맞추기)
   detectors/               ① 사람 탐지(YOLO / YOLO-pose), 선반 물건 탐지기, 사람 아님 영역(masked.py)
   trackers/                ① BoT-SORT / ByteTrack 어댑터, 교체 지점 factory.py
@@ -199,11 +199,14 @@ src/
   fusion/                  ⑦ 두 화면 사람 잇기(cross_view.py), 선반 사건 묶기·센서(shelf_events.py), 합친 판정(judge.py)
   risk/                    ⑤ 손님 장부·결제(customers.py, payments.py), ⑥ 위험 판정(engine.py)
   sinks/                   기록 파일, 결과 영상, 경보 전송(alert_sink.py)
+  replay/                  탐지 · 추적 · 외형 저장분(cache.py) — 영상 없이 관찰 층을 다시 계산한다 (docs/replay-cache.md)
   viz/                     사람 상자, 선반 지도, 상황판
   camera_worker.py         카메라 한 대 몫의 ①~④
   pipeline.py              전체 조립 (카메라 1대)
   multicam.py              전체 조립 (카메라 2대)
-scripts/                   평가·실험 도구 — 아래 표
+scripts/                   맨 위 = 판정 · 실시간 · 세팅 (dual_eval.py · regress.py · live_run.py · live_setup_serve.py …) — 아래 표, scripts/README.md
+  diagnose/ labeling/ products/ legacy/   진단 도구 · 라벨 도구 · 상품 모델 도구 · 카메라 1대와 공개 데이터 단계의 옛 도구
+baselines/                 회귀 검사의 기준 (회차 · 판정 방식별 판정 결과 — scripts/regress.py 가 견준다)
 workbench/                 분석 도구 — 기록을 영상 위에 그려 질문별로 보는 웹 화면 (workbench/README.md)
 training/products/         상품 탐지 학습 폴더 — 다른 컴퓨터에서 이 폴더만으로 학습한다 (training/products/README.md, 그림은 git 제외)
 tests/                     층별 규칙 테스트
@@ -216,7 +219,7 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 
 ### scripts — 쓰임별로
 
-파일은 모두 `scripts/` 한 폴더에 있다. 문서 곳곳의 실행 명령이 이 경로를 쓰고 있어 폴더는 나누지 않고 여기서 분류만 한다.
+`scripts/` 맨 위에는 판정 · 실시간 · 세팅의 실행 파일과 그것들이 함께 쓰는 모듈만 있고, 그 밖의 도구는 용도별 하위 폴더에 있다 (`diagnose/` 진단 · `labeling/` 라벨 · `products/` 상품 모델 · `legacy/` 카메라 1대 · 공개 데이터 단계) — 2026-12-08 후속 106 에서 나눴다. 폴더별 목록과 가져다 쓰는 규칙은 [`scripts/README.md`](scripts/README.md). 아래 표는 쓰임별 분류다 (하위 폴더의 파일은 폴더 이름을 붙여 적었다).
 
 | 쓰임 | 파일 | 한 줄 |
 |---|---|---|
@@ -231,30 +234,33 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | **확인 페이지** | `review_serve.py` | 오판 장면 보기·구역 편집 페이지를 여는 로컬 서버 (내 컴퓨터에서만 열림) |
 | | `review_export.py` · `review_viewer.html` · `review_cases.js` | 오판 장면 보기 — 기록을 다시 판정하며 상자·신원·관절·짝·판정을 원본 영상 위에 그림 |
 | | `zone_editor.py` · `zone_editor.html` | 구역 편집 — 영상 위에서 구역을 고치고 초안으로 38쌍 판정을 돌려 비교한 뒤 적용 |
-| | `review_swapcheck.py` | 두 손님이 겹친 전후로 신원이 뒤바뀌었는지 몸통 색으로 점검 |
-| | `link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` · `hidden` = 같은 표로 직전 짝 가산점 · 가린 발목 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
-| | `floor_check.py` | 3차: 두 카메라의 바닥 지도가 같은 좌표인가 — 타일 줄눈 어긋남(`tiles`) · 같은 사람의 두 카메라 발목 거리(`feet`) |
-| | `identity_hold.py` | 신원 보류(포개진 상자 · 낮은 탐지 점수) · 관절로 가르기 · 건너뛴 번호 다시 판정 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
+| | `legacy/review_swapcheck.py` | 두 손님이 겹친 전후로 신원이 뒤바뀌었는지 몸통 색으로 점검 |
+| | `diagnose/link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` · `hidden` = 같은 표로 직전 짝 가산점 · 가린 발목 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
+| | `diagnose/floor_check.py` | 3차: 두 카메라의 바닥 지도가 같은 좌표인가 — 타일 줄눈 어긋남(`tiles`) · 같은 사람의 두 카메라 발목 거리(`feet`) |
+| | `diagnose/identity_hold.py` | 신원 보류(포개진 상자 · 낮은 탐지 점수) · 관절로 가르기 · 건너뛴 번호 다시 판정 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
 | **3 · 4차 촬영 준비** | `shoots.py` | 촬영 회차별 경로 · 값 한 곳 (영상 · 구역 · 라벨 폴더, 바닥 표시, 센서 레인의 상품 종류, 개수를 어느 카메라에서 셀지 · 선반 지도 묶기 값 — 카메라 자리에 맞춘 값) |
 | | `sync_floor.py` · `shoot3_zones.py` · `shoot3_eval.py` | 영상마다 카메라 움직임 맞추기 · 바닥 지도 · 소리로 두 카메라 시차(4차) · 구역을 영상별로 옮기기 (`--shoot 4`) |
-| | `pos_payments.py` | 4차: 결제 로그(`payment-log.csv`)와 센서 로그를 영상별로 갈라 `labels/store01_shoot4/` 에 — 결제 시각은 영상의 결제 소리로 맞춤 |
-| | `log_balance.py` | 센서 로그와 결제 로그만으로 영상마다 '꺼낸 것 - 결제한 것' — 카메라 없이 보는 정답 검산 (정답표와 어긋나는 영상을 알림) |
-| | `count_source_check.py` | 선반 방문의 개수를 어느 카메라에서 가져올지 — 정상(N) 영상에서 선반 지도와 전체 카메라 개수를 정답과 견줌 (카메라를 옮기면 다시) |
-| **1차 매장 영상 (카메라 1대)** | `store_eval.py` | 1차 촬영 40편 일괄 평가: `run` · `judge` |
-| | `transfer_zones.py` · `screen_videos.py` | 카메라가 조금 움직였을 때 구역 옮기기 · 검증 영상 고르기(사람·물건이 얼마나 보이나) |
-| **기록으로 다시 돌리기 (영상 없이)** | `replay_identity.py` · `replay_risk.py` | 저장된 추적 기록으로 신원만 · 신원 기록으로 판정만 다시 |
-| | `identity_calibration.py` · `remap_identities.py` | 신원 판정 방식 비교 · 두 실행 사이 손님 번호 대응표 |
-| **공개 데이터 평가** | `merl_to_labels.py` · `merl_batch.py` · `merl_eval.py` · `merl_feature_check.py` | MERL: 라벨 변환 · 묶어 돌리기 · train/test 평가 · 자세 특징 판별력 |
-| | `retailaction_eval.py` · `retailaction_hands.py` · `eval_takes.py` | RetailAction: 자세만으로 집기 · 손 사진으로 집음/놓음 · 손 뻗기 후보를 라벨과 대조 |
-| **라벨·구역 준비** | `label_actions.py` · `export_frame.py` · `zone_report.py` | 행동 구간 라벨링 · 격자 입힌 장면 저장 · 신원별 구역 체류 집계 |
+| | `labeling/pos_payments.py` | 4차: 결제 로그(`payment-log.csv`)와 센서 로그를 영상별로 갈라 `labels/store01_shoot4/` 에 — 결제 시각은 영상의 결제 소리로 맞춤 |
+| | `diagnose/log_balance.py` | 센서 로그와 결제 로그만으로 영상마다 '꺼낸 것 - 결제한 것' — 카메라 없이 보는 정답 검산 (정답표와 어긋나는 영상을 알림) |
+| | `diagnose/count_source_check.py` | 선반 방문의 개수를 어느 카메라에서 가져올지 — 정상(N) 영상에서 선반 지도와 전체 카메라 개수를 정답과 견줌 (카메라를 옮기면 다시) |
+| **1차 매장 영상 (카메라 1대)** | `legacy/store_eval.py` | 1차 촬영 40편 일괄 평가: `run` · `judge` |
+| | `legacy/transfer_zones.py` · `legacy/screen_videos.py` | 카메라가 조금 움직였을 때 구역 옮기기 · 검증 영상 고르기(사람·물건이 얼마나 보이나) |
+| **기록으로 다시 돌리기 (영상 없이)** | `legacy/replay_identity.py` · `legacy/replay_risk.py` | 저장된 추적 기록으로 신원만 · 신원 기록으로 판정만 다시 |
+| | `legacy/identity_calibration.py` · `legacy/remap_identities.py` | 신원 판정 방식 비교 · 두 실행 사이 손님 번호 대응표 |
+| **공개 데이터 평가** | `legacy/merl_to_labels.py` · `legacy/merl_batch.py` · `legacy/merl_eval.py` · `legacy/merl_feature_check.py` | MERL: 라벨 변환 · 묶어 돌리기 · train/test 평가 · 자세 특징 판별력 |
+| | `legacy/retailaction_eval.py` · `legacy/retailaction_hands.py` · `diagnose/eval_takes.py` | RetailAction: 자세만으로 집기 · 손 사진으로 집음/놓음 · 손 뻗기 후보를 라벨과 대조 |
+| **라벨·구역 준비** | `legacy/label_actions.py` · `legacy/export_frame.py` · `legacy/zone_report.py` | 행동 구간 라벨링 · 격자 입힌 장면 저장 · 신원별 구역 체류 집계 |
 | **상품 탐지 데이터 (3차)** | `product_frames.py` | 학습용 장면 고르기(`plan`) · 그림으로 뽑기(`extract`, `--batch 2` 는 상품을 들고 옮기는 구간 — Roboflow 에 올릴 것) · 모아보기(`sheet`) · 찍은 라벨을 YOLO 학습용으로 내보내기(`export`) — 표 · 라벨은 `labels/products_shoot3/`, 그림은 `outputs/` 에만. 라벨은 분석 도구의 '상품 라벨' 화면에서 찍는다 |
-| | `product_shelf_cache.py` | 3차 평가 저장분에서 선반 물건 탐지만 상품 모델로 바꾼 저장분 만들기 — 선반 지도에 상품 모델을 끼워 보는 길 (그 뒤 `dual_eval.py replay`) |
-| | `product_overview_items.py` | 전체 카메라(angle1) 영상에서도 상품을 찾아 기록에 남기기 — 분석 도구가 전체 카메라 화면에 상품 상자를 그린다 (기본 판정에는 안 씀 — `fusion.overview_count` 를 켜면 선반 방문의 개수에 쓴다). `--report` 로 사람 정답과 견줘 세고, `--count` 로 전체 카메라의 종류별 개수(처음 - 끝)를 꺼냄 정답 · 선반 지도와 견준다. `--visits` 로 선반 방문마다 개수 변화를 세어 정답과 견준다 (판정의 `fusion.overview_count` 와 같은 세기 — `src/fusion/overview_count.py`) |
-| | `product_shelf_report.py` | 선반 지도가 센 것을 사람 정답(`takes.csv`)과 견주기 — 개수 · 종류 · 주인, `--judge` 로 판정 점수도 기준과 견줌 |
-| | `product_model_check.py` | 받은 상품 탐지 모델을 이 컴퓨터에서 확인 — '움직인 상품'(주로 손에 든 것)을 몇 개 찾는지 · CPU 에서 한 장에 몇 초인지 · 놓친 것 / 찾은 것 모아보기 → `outputs/` |
-| | `product_coco.py` | Roboflow 로 찍은 데이터셋(COCO, `source/labeling_object/`)을 YOLO 학습용으로 바꾸기 — 영상 단위로 다시 나누고 · 종류 번호를 맞추고 · 카메라를 갈라 이름에 넣는다 → `outputs/products_rf/`. `--publish` 는 그 가운데 라벨 · 목록만(그림 빼고) 학습 폴더 `training/products/dataset/` 으로 낸다 |
-| **추적 분석 (초기 단계)** | `analyze_observations.py` · `detect_id_jumps.py` · `find_crossings.py` | 추적 번호 단위 요약 · 번호가 남에게 옮겨 간 지점 · 두 사람이 겹친 구간 |
-| **시연·시험용** | `shelf_demo.py` · `make_sample_video.py` | 선반 지도 1단계 시연 · 영상 입출력만 확인하는 합성 영상 |
+| | `products/product_shelf_cache.py` | 3차 평가 저장분에서 선반 물건 탐지만 상품 모델로 바꾼 저장분 만들기 — 선반 지도에 상품 모델을 끼워 보는 길 (그 뒤 `dual_eval.py replay`) |
+| | `products/product_overview_items.py` | 전체 카메라(angle1) 영상에서도 상품을 찾아 기록에 남기기 — 분석 도구가 전체 카메라 화면에 상품 상자를 그린다 (기본 판정에는 안 씀 — `fusion.overview_count` 를 켜면 선반 방문의 개수에 쓴다). `--report` 로 사람 정답과 견줘 세고, `--count` 로 전체 카메라의 종류별 개수(처음 - 끝)를 꺼냄 정답 · 선반 지도와 견준다. `--visits` 로 선반 방문마다 개수 변화를 세어 정답과 견준다 (판정의 `fusion.overview_count` 와 같은 세기 — `src/fusion/overview_count.py`) |
+| | `products/product_shelf_report.py` | 선반 지도가 센 것을 사람 정답(`takes.csv`)과 견주기 — 개수 · 종류 · 주인, `--judge` 로 판정 점수도 기준과 견줌 |
+| | `products/product_model_check.py` | 받은 상품 탐지 모델을 이 컴퓨터에서 확인 — '움직인 상품'(주로 손에 든 것)을 몇 개 찾는지 · CPU 에서 한 장에 몇 초인지 · 놓친 것 / 찾은 것 모아보기 → `outputs/` |
+| | `products/product_coco.py` | Roboflow 로 찍은 데이터셋(COCO, `source/labeling_object/`)을 YOLO 학습용으로 바꾸기 — 영상 단위로 다시 나누고 · 종류 번호를 맞추고 · 카메라를 갈라 이름에 넣는다 → `outputs/products_rf/`. `--publish` 는 그 가운데 라벨 · 목록만(그림 빼고) 학습 폴더 `training/products/dataset/` 으로 낸다 |
+| **추적 분석 (초기 단계)** | `legacy/analyze_observations.py` · `legacy/detect_id_jumps.py` · `legacy/find_crossings.py` | 추적 번호 단위 요약 · 번호가 남에게 옮겨 간 지점 · 두 사람이 겹친 구간 |
+| **시연·시험용** | `legacy/shelf_demo.py` · `legacy/make_sample_video.py` | 선반 지도 1단계 시연 · 영상 입출력만 확인하는 합성 영상 |
+| **그 밖 (표에 없던 것)** | `labeling/label_takes.py` · `labeling/beep_payments.py` | 선반 행동 정답 라벨링 도구 (3 · 4차) · 삑 소리로 만든 3차 결제 초안 |
+| | `diagnose/confusion_count.py` · `diagnose/eval_lanes3.py` · `diagnose/truth_check.py` | 한 카메라만 사람을 헷갈린 순간 세기 · 레인 그림 비교를 정답과 대조 · 정답표를 영상으로 확인하는 표 |
+| | `legacy/migrate_takes_axis.py` | 3차 정답 시각을 angle1 → angle0 로 옮긴 일회성 도구 |
 
 ---
 

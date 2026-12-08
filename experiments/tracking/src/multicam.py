@@ -329,7 +329,7 @@ class MultiCameraPipeline:
         return stats
 
     def _products(self, frame, files: dict) -> list | None:
-        """이 장면의 상품 상자 [[종류, x1, y1, x2, y2, 점수], …] — scripts/product_overview_items.row 와 같은 반올림."""
+        """이 장면의 상품 상자 [[종류, x1, y1, x2, y2, 점수], …] — scripts/products/product_overview_items.row 와 같은 반올림."""
         if self.product_detector is None:
             return None
         items = [[d.class_name, *(round(float(v), 1) for v in d.bbox), round(float(d.score), 3)]

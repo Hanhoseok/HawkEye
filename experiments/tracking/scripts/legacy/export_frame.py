@@ -20,7 +20,7 @@ def main() -> None:
     parser.add_argument("source")
     parser.add_argument("--frame", type=int, default=0)
     parser.add_argument("--out", default=None)
-    parser.add_argument("--step", type=int, default=10, help="격자 간격(%)")
+    parser.add_argument("--step", type=int, default=10, help="격자 간격(%%)")
     args = parser.parse_args()
 
     cap = cv2.VideoCapture(args.source)
