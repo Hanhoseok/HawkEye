@@ -69,11 +69,11 @@ pre { background: var(--soft); border-radius:6px; padding:8px; font-size:12px; o
   <div class="row"><button class="btn primary" id="bPlaced">놓았음 — 찍기</button><span class="busy" id="busy2"></span></div>
   <div class="pair">
     <div class="cam"><h3>매장 카메라 <span class="sub" id="m_angle1"></span></h3><canvas id="c_angle1"></canvas>
-      <div class="row"><button class="btn" data-clear="angle1">다시 짚기</button><button class="btn" data-turn="angle1">번호 돌리기</button></div></div>
+      <div class="row"><button class="btn" data-clear="angle1">다시 짚기</button><button class="btn" data-turn="angle1">번호 돌리기</button><button class="btn" data-zin="angle1" aria-label="확대">＋</button><button class="btn" data-zout="angle1" aria-label="축소">－</button><button class="btn" data-zall="angle1">전체 보기</button></div></div>
     <div class="cam"><h3>진열대 카메라 <span class="sub" id="m_angle0"></span></h3><canvas id="c_angle0"></canvas>
-      <div class="row"><button class="btn" data-clear="angle0">다시 짚기</button><button class="btn" data-turn="angle0">번호 돌리기</button></div></div>
+      <div class="row"><button class="btn" data-clear="angle0">다시 짚기</button><button class="btn" data-turn="angle0">번호 돌리기</button><button class="btn" data-zin="angle0" aria-label="확대">＋</button><button class="btn" data-zout="angle0" aria-label="축소">－</button><button class="btn" data-zall="angle0">전체 보기</button></div></div>
   </div>
-  <div class="sub">두 화면에서 같은 물건이 같은 번호여야 합니다. 다르면 [번호 돌리기]. 점을 끌어 물건 가운데(바닥에 닿은 곳)에 맞춥니다. 두 손가락을 벌리면 확대됩니다.</div>
+  <div class="sub">두 화면에서 같은 물건이 같은 번호여야 합니다. 다르면 [번호 돌리기]. 점을 끌어 물건 가운데(바닥에 닿은 곳)에 맞춥니다. 두 손가락을 벌리거나 [＋]를 누르면 확대되고, 빈 곳을 끌면 화면이 움직입니다.</div>
   <div class="row">가로 P1–P2 <input type="number" id="rw" min="1" step="0.5" inputmode="decimal"> cm · 세로 P1–P3 <input type="number" id="rd" min="1" step="0.5" inputmode="decimal"> cm</div>
   <div class="msg" id="msg2"></div>
   <div class="row"><button class="btn" id="n2">다음</button></div>
@@ -293,6 +293,9 @@ function syncMarks() {
   keep();
 }
 document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { S.marks[b.dataset.clear] = []; syncMarks(); });
+document.querySelectorAll('[data-zin]').forEach(b => b.onclick = () => markStage[b.dataset.zin].zoomBy(1.5));
+document.querySelectorAll('[data-zout]').forEach(b => b.onclick = () => markStage[b.dataset.zout].zoomBy(1 / 1.5));
+document.querySelectorAll('[data-zall]').forEach(b => b.onclick = () => markStage[b.dataset.zall].zoomOut());
 document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => { const m = S.marks[b.dataset.turn]; if (m.length === 4) { S.marks[b.dataset.turn] = [m[1], m[3], m[0], m[2]]; syncMarks(); } });
 ['rw', 'rd'].forEach(id => $(id).addEventListener('input', () => { CAMS.forEach(c => markStage[c].draw()); zoneStage.draw(); keep(); }));
 
