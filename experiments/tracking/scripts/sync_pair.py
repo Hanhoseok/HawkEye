@@ -60,7 +60,7 @@ HZ = 10.0
 def pair_files(pair: str, shoot: int = 2) -> tuple[Path, Path]:
     """짝 이름(N1, T3, C10, N8-1) → (angle0 파일, angle1 파일). 추가한 영상이면 그 파일, 아니면 2차 촬영의 이름 규칙.
     shoot 가 3 이상이면 그 촬영 폴더의 같은 이름 파일 (3차 T01 → 2(angle0)/T01.mp4, 2(angle1)/T01.mp4 · 4차는 3(angle*))."""
-    if shoot >= 3:
+    if shoots.per_clip(shoot):
         return shoots.get(shoot).video(pair)
     added = added_files(pair)
     if added is not None:
@@ -91,7 +91,7 @@ def added_pairs() -> list[str]:
 
 
 def all_pairs(shoot: int = 2) -> list[str]:
-    if shoot >= 3:
+    if shoots.per_clip(shoot):
         return shoots.get(shoot).pairs()
     names = []
     for p in sorted(VIDEO_DIR.glob("20261028_*.mp4")):

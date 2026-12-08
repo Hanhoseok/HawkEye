@@ -1,6 +1,13 @@
 """카메라 2대 38쌍 채점(scripts/dual_eval.py score·summarize) — 정답표를 읽고, 판정 없음을 따로 센다 (limitations A-15)."""
 
-from scripts.dual_eval import load_truth, score, summarize
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from dual_eval import load_truth, score, summarize  # noqa: E402
 
 TRUTH = {
     "N1": {"expected": "CLEAR", "people": 1, "set": "normal"},

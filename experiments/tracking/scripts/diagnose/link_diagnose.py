@@ -250,7 +250,7 @@ def _judge_all(recorder: Recorder, base: AppConfig, pattern: str | None = None) 
         try:
             results.append(de.judge_pair(pair, base, table.offset_ms(pair) or 0.0, band, truth=truth))
         except de.PAIR_ERRORS as e:
-            if de.SHOOT < 3:
+            if not de.per_clip():
                 raise
             print(f"  (건너뜀 {pair}: {e})")
     return results
