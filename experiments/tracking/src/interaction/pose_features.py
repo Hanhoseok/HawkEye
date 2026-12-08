@@ -44,29 +44,6 @@ def confident_wrists(keypoints: Keypoints | None, min_conf: float) -> list[tuple
     return out
 
 
-def arm_extension(keypoints: Keypoints | None, min_conf: float, body_height: float) -> float | None:
-    """팔이 얼마나 뻗었는지. 어깨-손목 거리를 체구 높이로 나눈 값.
-
-    체구로 나누는 이유는 속도와 같다 — 거리에 따라 픽셀 크기가 4~10배 변하므로
-    픽셀 거리로는 가까운 사람과 먼 사람을 같은 기준으로 볼 수 없다.
-    """
-    if not keypoints or body_height <= 0:
-        return None
-    best = None
-    for wrist_idx, _elbow, shoulder_idx, _hip in WRISTS:
-        if max(wrist_idx, shoulder_idx) >= len(keypoints):
-            continue
-        wx, wy, wc = keypoints[wrist_idx]
-        sx, sy, sc = keypoints[shoulder_idx]
-        if wc < min_conf or sc < min_conf:
-            continue
-        if (wx == 0 and wy == 0) or (sx == 0 and sy == 0):
-            continue
-        dist = ((wx - sx) ** 2 + (wy - sy) ** 2) ** 0.5 / body_height
-        best = dist if best is None else max(best, dist)
-    return best
-
-
 def hands_in_zones(zone_map, keypoints: Keypoints | None, min_conf: float) -> set[str]:
     """손목이 안에 들어간 구역 이름들.
 

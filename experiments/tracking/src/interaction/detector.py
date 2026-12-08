@@ -171,10 +171,6 @@ class InteractionDetector:
 
     # ------------------------------------------------------------------
 
-    def active_people(self) -> set[int]:
-        """지금 손이 어떤 선반 구역에 닿아 있는 사람들. 시각화용."""
-        return {pid for pid, _ in self._episodes}
-
     def summary(self) -> str:
         if not self.completed:
             return "TAKE 후보 없음"

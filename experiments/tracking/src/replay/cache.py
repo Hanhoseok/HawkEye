@@ -141,10 +141,6 @@ class CameraCache:
         return table[key]
 
 
-def _box_key(box) -> bytes:
-    return np.asarray(box, dtype=np.float32).tobytes()
-
-
 # ---------------------------------------------------------------------- 기록용 감싸개
 
 class _Wrapper:
