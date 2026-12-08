@@ -225,7 +225,7 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | | `sync_pair.py` · `calibrate_floor.py` | 두 화면을 보며 시차 확정 · 바닥 보정점으로 바닥 지도 만들기 |
 | | `label_payments.py` | 두 화면을 보며 결제 시각·개수·시차를 적는 도구 (`labels/store01_dual/payments.csv`) |
 | | `fake_sensor.py` · `live_sim.py` | 가짜 선반 센서 기록 만들기 · 녹화본을 카메라 속도로 흘리는 실시간 흉내 |
-| | `live_run.py` | 실시간 카메라 2대로 판정 돌리기 (팀 서버용) — `--camera angle1=rtsp://… --camera angle0=rtsp://…`, 경보 `--alert-server`, 서버 기록 `--sensor-dir` · `--payment-dir` (후속 87). 시작할 때 첫 장면으로 카메라 자리를 맞춘다 (`live_align.py`, 후속 88). `--setup latest` 로 그날 잡은 기준을 쓴다 (후속 90) |
+| | `live_run.py` | 실시간 카메라 2대로 판정 돌리기 (팀 서버용) — `--camera angle1=rtsp://… --camera angle0=rtsp://…`, 경보 `--alert-server`, 서버 기록 `--sensor-dir` · `--payment-dir` (후속 87). 시작할 때 첫 장면으로 카메라 자리를 맞춘다 (`live_align.py`, 후속 88). `--setup latest` 로 그날 잡은 기준을 쓴다 (후속 90). `--ai-stream` 을 주면 사람 상자 · 번호 · 경보 단계를 그린 화면을 `cam1_ai` · `cam2_ai` 로 보내 관리자 앱 라이브의 'AI 탐지 화면'에 나온다 (`src/sinks/ai_view.py`). 경보에는 그 손님이 가진 물품의 종류별 개수(`kinds`)가 실리고, 끝날 때 못 보낸 경보는 `alerts_unsent.jsonl` 에 남는다 |
 | | `live_setup.py` | 실시간 실행 전에 그날의 기준 잡기 — 두 스트림에서 기준 화면 · 바닥 표시를 받아 그날 자리의 구역과 확인 그림을 남긴다 (`outputs/live_setup/<이름>/`, 후속 90) |
 | | `live_setup_serve.py` · `live_setup.html` | 매장에서 하는 세팅 화면 (폰 · 노트북 브라우저) — 빈 바닥 찍기 → 바닥에 물건 4개 놓고 두 화면에서 짚기 · 가로 세로 cm → 그날 화면 위에서 바닥 구역 · 선반 · 레인 맞추기 → 저장(세팅 끝) → 탐지 시작. cm 는 놓은 4개가 정하고 구역은 그날 화면 위에 둔다 (후속 91). 관리자 앱의 설정 탭 '매장 세팅'에서도 열린다 (후속 92) |
 | **확인 페이지** | `review_serve.py` | 오판 장면 보기·구역 편집 페이지를 여는 로컬 서버 (내 컴퓨터에서만 열림) |

@@ -1,6 +1,8 @@
 package com.hawkeye.admin.data
 
 import com.hawkeye.admin.Fixtures
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -33,6 +35,59 @@ class ApiClientTest {
         assertEquals("/api/cases", req.requestUrl!!.encodedPath)
         assertEquals("2026-10-01T10:00:00+00:00", req.requestUrl!!.queryParameter("updated_since"))
         assertEquals(3, cases.size)
+    }
+
+    @Test fun listCasesCanAskForTheftRecordsPageByPage() = runTest {
+        server.enqueue(MockResponse().setBody("[]"))
+        api.listCases(resolution = "theft_recorded", limit = 1000, updatedBefore = "2026-10-01T10:00:00+00:00")
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("theft_recorded", url.queryParameter("resolution"))
+        assertEquals("1000", url.queryParameter("limit"))
+        assertEquals("2026-10-01T10:00:00+00:00", url.queryParameter("updated_before"))
+    }
+
+    @Test fun theftRecordIsPostedAsAResolution() = runTest {
+        server.enqueue(MockResponse().setBody(Fixtures.read("case_detail.json")))
+        api.resolve(caseId = 1, resolution = Resolution.THEFT_RECORDED, note = null)
+        assertEquals("""{"resolution":"theft_recorded"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun downloadWritesTheWholeClipWithKey() = runTest {
+        val mp4 = ByteArray(70_000) { (it % 251).toByte() }
+        server.enqueue(MockResponse().setBody(Buffer().write(mp4)))
+        val out = java.io.ByteArrayOutputStream()
+        assertEquals(70_000L, api.download(server.url("/api/cases/1/clips/cam1.mp4").toString(), out))
+        assertArrayEquals(mp4, out.toByteArray())
+        val req = server.takeRequest()
+        assertEquals("secret", req.getHeader("X-API-Key"))
+        assertNull(req.getHeader("Range"))
+    }
+
+    @Test fun cancelledDownloadStopsReceiving() = kotlinx.coroutines.runBlocking {
+        // 느린 연결: 1초에 1KB — 다 받으려면 5분쯤 걸린다. 취소하면 바로 끊겨야 한다 (화면을 나갔는데 계속 받지 않게).
+        server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(300_000))).throttleBody(1024, 1, java.util.concurrent.TimeUnit.SECONDS))
+        val out = java.io.ByteArrayOutputStream()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { api.download(server.url("/slow.mp4").toString(), out) }
+        kotlinx.coroutines.delay(1500)
+        val t0 = System.nanoTime()
+        job.cancelAndJoin()
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 3000)
+        assertTrue(job.isCancelled)
+        val got = out.size()
+        kotlinx.coroutines.delay(1500)
+        assertEquals(got, out.size())                                   // 그 뒤로 더 받지 않는다
+        assertTrue(got < 300_000)
+    }
+
+    @Test fun downloadSaysWhyItCouldNot() = runTest {
+        for ((code, word) in listOf(202 to "녹화 중", 404 to "남아 있지", 500 to "HTTP 500")) {
+            server.enqueue(MockResponse().setResponseCode(code).setBody("{}"))
+            val out = java.io.ByteArrayOutputStream()
+            val e = runCatching { api.download(server.url("/x.mp4").toString(), out) }.exceptionOrNull() as ApiException
+            assertEquals(code, e.code)
+            assertTrue(e.message!!.contains(word))
+            assertEquals(0, out.size())
+        }
     }
 
     @Test fun resolvePostsChoiceAndNote() = runTest {

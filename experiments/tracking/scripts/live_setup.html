@@ -69,11 +69,11 @@ pre { background: var(--soft); border-radius:6px; padding:8px; font-size:12px; o
   <div class="row"><button class="btn primary" id="bPlaced">놓았음 — 찍기</button><span class="busy" id="busy2"></span></div>
   <div class="pair">
     <div class="cam"><h3>매장 카메라 <span class="sub" id="m_angle1"></span></h3><canvas id="c_angle1"></canvas>
-      <div class="row"><button class="btn" data-clear="angle1">다시 짚기</button><button class="btn" data-turn="angle1">번호 돌리기</button></div></div>
+      <div class="row"><button class="btn" data-clear="angle1">다시 짚기</button><button class="btn" data-turn="angle1">번호 돌리기</button><button class="btn" data-zin="angle1" aria-label="확대">＋</button><button class="btn" data-zout="angle1" aria-label="축소">－</button><button class="btn" data-zall="angle1">전체 보기</button></div></div>
     <div class="cam"><h3>진열대 카메라 <span class="sub" id="m_angle0"></span></h3><canvas id="c_angle0"></canvas>
-      <div class="row"><button class="btn" data-clear="angle0">다시 짚기</button><button class="btn" data-turn="angle0">번호 돌리기</button></div></div>
+      <div class="row"><button class="btn" data-clear="angle0">다시 짚기</button><button class="btn" data-turn="angle0">번호 돌리기</button><button class="btn" data-zin="angle0" aria-label="확대">＋</button><button class="btn" data-zout="angle0" aria-label="축소">－</button><button class="btn" data-zall="angle0">전체 보기</button></div></div>
   </div>
-  <div class="sub">두 화면에서 같은 물건이 같은 번호여야 합니다. 다르면 [번호 돌리기]. 점을 끌어 물건 가운데(바닥에 닿은 곳)에 맞춥니다.</div>
+  <div class="sub">두 화면에서 같은 물건이 같은 번호여야 합니다. 다르면 [번호 돌리기]. 점을 끌어 물건 가운데(바닥에 닿은 곳)에 맞춥니다. 두 손가락을 벌리거나 [＋]를 누르면 확대되고, 빈 곳을 끌면 화면이 움직입니다.</div>
   <div class="row">가로 P1–P2 <input type="number" id="rw" min="1" step="0.5" inputmode="decimal"> cm · 세로 P1–P3 <input type="number" id="rd" min="1" step="0.5" inputmode="decimal"> cm</div>
   <div class="msg" id="msg2"></div>
   <div class="row"><button class="btn" id="n2">다음</button></div>
@@ -81,12 +81,13 @@ pre { background: var(--soft); border-radius:6px; padding:8px; font-size:12px; o
 
 <section id="s3">
   <h2>3. 구역</h2>
-  <div class="sub">지난 촬영의 구역을 처음 그림으로 올렸습니다. 꼭짓점을 끌어 지금 화면에 맞춥니다. 변을 두 번 누르면 꼭짓점이 생기고, 꼭짓점을 길게 누르면 지워집니다.</div>
+  <div class="sub">지난 촬영의 구역을 처음 그림으로 올렸습니다. 꼭짓점을 끌어 지금 화면에 맞춥니다. 변을 두 번 누르면 꼭짓점이 생기고, 꼭짓점을 길게 누르면 지워집니다. 두 손가락을 벌리면 확대되고, 두 손가락으로 끌면 화면이 움직입니다.</div>
   <div class="msg" id="notes3"></div>
   <div class="tabs"><button class="btn on" data-tab="angle1">매장 카메라 · 바닥 구역</button><button class="btn" data-tab="angle0">진열대 카메라 · 선반 · 레인</button></div>
   <div class="chips" id="chips"></div>
   <canvas id="c_zone"></canvas>
   <div class="row">
+    <button class="btn" id="bIn" aria-label="확대">＋</button><button class="btn" id="bOut" aria-label="축소">－</button>
     <button class="btn" id="bZoom">고른 것 크게</button><button class="btn" id="bAll">전체 보기</button>
     <span id="laneTools"><button class="btn" id="bAddLane">레인 더하기</button><button class="btn danger" id="bDelLane">레인 지우기</button>
       이름 <input type="text" id="laneName" maxlength="8"></span>
@@ -121,16 +122,47 @@ async function api(path, body) {
 }
 const clone = v => JSON.parse(JSON.stringify(v));
 
+// ---------------------------------------------------------------- 보기 범위 계산 (확대 · 이동)
+// 보기 범위 view = [x0, y0, x1, y1] 는 화면 비율(0~1) 좌표다. 도형 좌표는 그대로 두고 보는 범위만 바꾼다.
+// <view-math>
+const FULL = [-0.04, -0.04, 1.04, 1.04], MIN_SPAN = 0.06;
+function clampView(v) {   // 전체 보기보다 넓어지지 않고, 전체 보기 밖으로 나가지 않게 (가로세로 비는 유지)
+  let w = v[2] - v[0], h = v[3] - v[1];
+  const fw = FULL[2] - FULL[0], fh = FULL[3] - FULL[1], k = Math.max(w / fw, h / fh, 1);
+  const cx = (v[0] + v[2]) / 2, cy = (v[1] + v[3]) / 2; w /= k; h /= k;
+  const x0 = Math.min(Math.max(cx - w / 2, FULL[0]), FULL[2] - w), y0 = Math.min(Math.max(cy - h / 2, FULL[1]), FULL[3] - h);
+  return [x0, y0, x0 + w, y0 + h];
+}
+function zoomView(v, focus, factor) {   // focus(화면 비율 점)가 화면의 같은 자리에 남게 factor 배 확대 (1보다 작으면 축소)
+  const w = v[2] - v[0], h = v[3] - v[1], f = Math.min(factor, Math.min(w, h) / MIN_SPAN);
+  if (!(f > 0)) return v;
+  const fx = (focus[0] - v[0]) / w, fy = (focus[1] - v[1]) / h, nw = w / f, nh = h / f;
+  return clampView([focus[0] - fx * nw, focus[1] - fy * nh, focus[0] + (1 - fx) * nw, focus[1] + (1 - fy) * nh]);
+}
+function panView(v, dx, dy) { return clampView([v[0] - dx, v[1] - dy, v[2] - dx, v[3] - dy]); }   // 그림을 (dx, dy) 만큼 끈다
+// </view-math>
+
 // ---------------------------------------------------------------- 화면 위에 그리고 끄는 판
+// 한 손가락: 짚기 · 꼭짓점/도형 끌기 (빈 곳을 끌면 이동). 두 손가락: 벌려 확대 · 같이 움직여 이동. Ctrl+휠: 확대.
 class Stage {
   constructor(canvas, opts = {}) {
-    this.cv = canvas; this.img = null; this.shapes = []; this.sel = null; this.view = [-0.04, -0.04, 1.04, 1.04];
+    this.cv = canvas; this.img = null; this.shapes = []; this.sel = null; this.view = FULL.slice();
     this.opts = opts; this.drag = null; this.lastTap = 0; this.press = null;
+    this.ptrs = new Map(); this.multi = false; this.pinch = null; this.empty = null;
     canvas.addEventListener('pointerdown', e => this.down(e));
     canvas.addEventListener('pointermove', e => this.move(e));
-    canvas.addEventListener('pointerup', e => this.up(e));
-    canvas.addEventListener('pointercancel', e => this.up(e));
+    canvas.addEventListener('pointerup', e => this.up(e, true));
+    canvas.addEventListener('pointercancel', e => this.up(e, false));
+    canvas.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); const p = this.at(e);
+      this.view = zoomView(this.view, this.ratio(p[0], p[1]), e.deltaY < 0 ? 1.25 : 0.8); this.draw(); }, { passive: false });
     window.addEventListener('resize', () => this.draw());
+  }
+  zoomBy(factor) { this.view = zoomView(this.view, [(this.view[0] + this.view[2]) / 2, (this.view[1] + this.view[3]) / 2], factor); this.draw(); }
+  twoFingers() { const [a, b] = [...this.ptrs.values()]; return { dist: Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), 1), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
+  cancelEdit() {   // 두 번째 손가락이 닿았다 — 하던 끌기는 없던 일로 (확대하려다 꼭짓점이 움직이지 않게)
+    clearTimeout(this.press); this.empty = null;
+    // 꼭짓점 끌기는 배열을 제자리에서 고친다 — 그 배열을 저장할 상태(S.zones)도 같이 쥐고 있으니 되돌릴 때도 제자리에서 되돌린다
+    if (this.drag) { const d = this.drag; if (d.moved) { if (d.i >= 0) d.sh.pts.splice(0, d.sh.pts.length, ...d.start); else d.sh.pts = d.start; } this.drag = null; this.draw(); }
   }
   setImage(url) { const im = new Image(); im.onload = () => { this.img = im; this.draw(); }; im.src = url; }
   size() { const w = this.cv.clientWidth || 300, dpr = window.devicePixelRatio || 1; const [x0, y0, x1, y1] = this.view;
@@ -142,7 +174,7 @@ class Stage {
     let cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     let half = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)), 0.04) * 1.2;
     this.view = [cx - half, cy - half, cx + half, cy + half]; this.draw(); }
-  zoomOut() { this.view = [-0.04, -0.04, 1.04, 1.04]; this.draw(); }
+  zoomOut() { this.view = FULL.slice(); this.draw(); }
   draw() {
     const s = this._s = this.size(), ctx = this.cv.getContext('2d');
     ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0); ctx.fillStyle = '#111'; ctx.fillRect(0, 0, s.w, s.h);
@@ -169,9 +201,13 @@ class Stage {
     return null;
   }
   down(e) {
-    const p = this.at(e), h = this.hit(p), now = Date.now();
-    this.cv.setPointerCapture(e.pointerId);
-    if (!h) { if (this.opts.tap) this.opts.tap(this.ratio(p[0], p[1])); return; }
+    const p = this.at(e), now = Date.now();
+    this.ptrs.set(e.pointerId, p);
+    try { this.cv.setPointerCapture(e.pointerId); } catch (err) { /* 이미 사라진 손가락 */ }
+    if (this.ptrs.size >= 2) { this.cancelEdit(); this.multi = true; this.pinch = this.twoFingers(); return; }
+    if (this.multi) return;   // 두 손가락 뒤에 남은 손가락 — 모두 뗄 때까지 편집하지 않는다
+    const h = this.hit(p);
+    if (!h) { this.empty = { from: p, last: p, moved: false }; return; }   // 빈 곳: 떼면 짚기, 끌면 이동
     if (h.sh.id !== this.sel) { this.sel = h.sh.id; if (this.opts.select) this.opts.select(h.sh.id); this.draw(); if (!h.sh.points) return; }
     if (h.i < 0 && h.sh.free && now - this.lastTap < 350) { this.addVertex(h.sh, this.ratio(p[0], p[1])); this.lastTap = 0; return; }
     this.lastTap = now;
@@ -179,15 +215,35 @@ class Stage {
     if (h.i >= 0 && h.sh.free) this.press = setTimeout(() => { if (this.drag && !this.drag.moved && h.sh.pts.length > 3) { h.sh.pts.splice(h.i, 1); this.drag = null; this.changed(); } }, 650);
   }
   move(e) {
+    if (!this.ptrs.has(e.pointerId)) return;
+    const p = this.at(e); this.ptrs.set(e.pointerId, p);
+    if (this.multi) {
+      if (this.ptrs.size < 2 || !this.pinch) return;
+      const now = this.twoFingers(), was = this.pinch, anchor = this.ratio(was.mid[0], was.mid[1]);
+      this.view = zoomView(this.view, anchor, now.dist / was.dist);          // 벌린 만큼 확대 (가운데 기준)
+      const under = this.ratio(now.mid[0], now.mid[1]);
+      this.view = panView(this.view, under[0] - anchor[0], under[1] - anchor[1]);   // 가운데가 움직인 만큼 이동
+      this.pinch = now; this.draw(); return;
+    }
+    if (this.empty) { const m = this.empty;
+      if (!m.moved && Math.hypot(p[0] - m.from[0], p[1] - m.from[1]) > 8) m.moved = true;
+      if (m.moved) { const a = this.ratio(m.last[0], m.last[1]), b = this.ratio(p[0], p[1]); this.view = panView(this.view, b[0] - a[0], b[1] - a[1]); this.draw(); }
+      m.last = p; return; }
     if (!this.drag) return;
-    const p = this.at(e), r = this.ratio(p[0], p[1]), d = this.drag, dx = r[0] - d.from[0], dy = r[1] - d.from[1];
+    const r = this.ratio(p[0], p[1]), d = this.drag, dx = r[0] - d.from[0], dy = r[1] - d.from[1];
     if (Math.abs(dx) + Math.abs(dy) > 0.002) d.moved = true;
     if (!d.moved) return;
     if (d.i >= 0) d.sh.pts[d.i] = [d.start[d.i][0] + dx, d.start[d.i][1] + dy];
     else if (!d.sh.points) d.sh.pts = d.start.map(q => [q[0] + dx, q[1] + dy]);
     this.draw();
   }
-  up() { clearTimeout(this.press); if (this.drag && this.drag.moved) this.changed(); this.drag = null; }
+  up(e, done) {   // done = 정상으로 뗌 (false 면 취소 — 짚기를 실행하지 않는다)
+    this.ptrs.delete(e.pointerId);
+    if (this.multi) { this.pinch = this.ptrs.size >= 2 ? this.twoFingers() : null; if (!this.ptrs.size) this.multi = false; return; }
+    const m = this.empty; this.empty = null;
+    if (m && done && !m.moved && this.opts.tap) this.opts.tap(this.ratio(m.from[0], m.from[1]));
+    clearTimeout(this.press); if (this.drag && this.drag.moved) this.changed(); this.drag = null;
+  }
   addVertex(sh, r) { let best = 0, bd = 1e9; sh.pts.forEach((a, i) => { const b = sh.pts[(i + 1) % sh.pts.length], d = segDist(r, a, b); if (d < bd) { bd = d; best = i; } });
     sh.pts.splice(best + 1, 0, r); this.changed(); }
   changed() { if (this.opts.change) this.opts.change(); this.draw(); }
@@ -237,6 +293,9 @@ function syncMarks() {
   keep();
 }
 document.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { S.marks[b.dataset.clear] = []; syncMarks(); });
+document.querySelectorAll('[data-zin]').forEach(b => b.onclick = () => markStage[b.dataset.zin].zoomBy(1.5));
+document.querySelectorAll('[data-zout]').forEach(b => b.onclick = () => markStage[b.dataset.zout].zoomBy(1 / 1.5));
+document.querySelectorAll('[data-zall]').forEach(b => b.onclick = () => markStage[b.dataset.zall].zoomOut());
 document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => { const m = S.marks[b.dataset.turn]; if (m.length === 4) { S.marks[b.dataset.turn] = [m[1], m[3], m[0], m[2]]; syncMarks(); } });
 ['rw', 'rd'].forEach(id => $(id).addEventListener('input', () => { CAMS.forEach(c => markStage[c].draw()); zoneStage.draw(); keep(); }));
 
@@ -259,7 +318,7 @@ function pullShapes() {   // 판에서 끈 결과를 상태로
 function renderZones(keepView) {
   zoneStage.shapes = shapesOf(S.tab).map(s => ({ ...s, pts: clone(s.pts) }));
   if (!zoneStage.shapes.find(s => s.id === S.sel)) S.sel = zoneStage.shapes.length ? zoneStage.shapes[0].id : null;
-  zoneStage.sel = S.sel; if (!keepView) zoneStage.view = [-0.04, -0.04, 1.04, 1.04];
+  zoneStage.sel = S.sel; if (!keepView) zoneStage.view = FULL.slice();
   if (S.state && S.state.stamp.placed) zoneStage.setImage(`/frame/placed/${S.tab}.jpg?t=${S.state.stamp.placed}`);
   zoneStage.draw(); renderChips();
   $('laneTools').style.display = S.tab === 'angle0' ? '' : 'none';
@@ -273,6 +332,8 @@ function renderChips() {
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); S.sel = null; renderZones(); });
 $('bZoom').onclick = () => { const sh = zoneStage.shapes.find(s => s.id === S.sel); if (sh) zoneStage.zoomTo(sh.pts); };
 $('bAll').onclick = () => zoneStage.zoomOut();
+$('bIn').onclick = () => zoneStage.zoomBy(1.5);
+$('bOut').onclick = () => zoneStage.zoomBy(1 / 1.5);
 $('bReset').onclick = () => { if (S.state && S.state.proposal) { S.zones = clone(S.state.proposal); S.sel = null; renderZones(); keep(); } };
 $('bAddLane').onclick = () => { const L = S.zones.detail.zones, last = L[L.length - 1] || { polygon: S.zones.detail.shelves[0].quad };
   const xs = last.polygon.map(p => p[0]), dx = L.length ? -(Math.max(...xs) - Math.min(...xs)) : 0;

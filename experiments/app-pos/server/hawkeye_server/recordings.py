@@ -60,8 +60,8 @@ class ClipWindow:
     """서버가 받은 시각 − 경보 시각 (전송 지연). anchor 가 received 면 None"""
 
 
-def clip_window(event_timestamp: str | None, received_at: str, before_sec: float = 20.0,
-                after_sec: float = 10.0) -> ClipWindow:
+def clip_window(event_timestamp: str | None, received_at: str, before_sec: float = 30.0,
+                after_sec: float = 5.0) -> ClipWindow:
     """경보 하나의 클립 구간. 실시간 경보는 프레임 시각을, 녹화 파일·시뮬레이터 경보는 받은 시각을 기준으로 한다."""
     received = parse_abs_time(received_at)
     if received is None:

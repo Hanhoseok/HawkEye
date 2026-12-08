@@ -8,6 +8,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Item(val name: String, val taken: Int, val paid: Int)
 
+/** 손님이 가진 물건 한 종류 (상품 모델의 이름, 종류를 모르면 "?"). 결제는 종류별로 알 수 없다. */
+@Serializable
+data class Kind(val name: String, val count: Int = 0)
+
 @Serializable
 data class CaseSummary(
     val id: Int,
@@ -25,7 +29,9 @@ data class CaseSummary(
     @SerialName("identity_check") val identityCheck: Double? = null,
     /** 품목별 개수. 선반 지도 3단계 이후 채워진다. */
     val items: List<Item>? = null,
-    /** paid_confirmed / false_alarm */
+    /** 가진 물건의 종류별 개수 (탐지가 실어 보낸 마지막 경보의 것). 옛 서버·옛 경보에는 없다. */
+    val kinds: List<Kind>? = null,
+    /** theft_recorded / paid_confirmed / false_alarm */
     val resolution: String? = null,
     @SerialName("resolution_note") val resolutionNote: String? = null,
     @SerialName("has_snapshot") val hasSnapshot: Boolean = false,
@@ -143,6 +149,8 @@ sealed interface VideoState {
 enum class Resolution(val wire: String) {
     PAID_CONFIRMED("paid_confirmed"),
     FALSE_ALARM("false_alarm"),
+    /** 확인 및 기록 — 경보 화면 아래 절도 기록 목록에 모인다 */
+    THEFT_RECORDED("theft_recorded"),
 }
 
 sealed interface ServerMessage {

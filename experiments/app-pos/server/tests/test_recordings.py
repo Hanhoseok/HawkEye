@@ -30,7 +30,7 @@ def test_parse_abs_time_accepts_offsets_and_rejects_relative():
 def test_clip_window_uses_frame_time_of_live_event():
     w = clip_window("2026-11-24T12:00:00+09:00", "2026-11-24T03:00:03.500000+00:00")
     assert (w.anchor, w.anchor_time, w.delay_sec) == ("event", T0, 3.5)
-    assert (w.start, w.end) == (T0 - timedelta(seconds=20), T0 + timedelta(seconds=10))
+    assert (w.start, w.end) == (T0 - timedelta(seconds=30), T0 + timedelta(seconds=5))
 
 
 def test_clip_window_falls_back_to_received_time_for_relative_timestamps():
@@ -42,7 +42,7 @@ def test_clip_window_falls_back_to_received_time_for_relative_timestamps():
 def test_late_alert_still_points_at_the_original_scene():
     """전송 재시도로 40초 늦게 도착한 경보도 클립은 경보 장면(프레임 시각)을 가리킨다."""
     w = clip_window(rfc3339(T0), rfc3339(T0 + timedelta(seconds=40)))
-    assert w.start == T0 - timedelta(seconds=20) and w.delay_sec == 40.0
+    assert w.start == T0 - timedelta(seconds=30) and w.delay_sec == 40.0
 
 
 def test_covered_seconds_counts_only_recorded_parts():
@@ -280,7 +280,8 @@ def test_video_chunk_is_served_once_then_from_cache_with_range_support(make, mtx
 def test_video_chunk_limits_and_missing_recording(make, mtx, clock):
     mtx.spans["cam1"] = [Span(T0, 10.0)]
     c = make()
-    assert c.get("/api/recordings/cam1/video", params={"start": rfc3339(T0), "duration": 121}).status_code == 422
+    assert c.get("/api/recordings/cam1/video", params={"start": rfc3339(T0), "duration": 601}).status_code == 422
+    assert c.get("/api/recordings/cam1/video", params={"start": rfc3339(T0), "duration": 600}).status_code == 202   # 10분 조각은 받는다 (끝이 아직 안 지나 '준비 중')
     assert c.get("/api/recordings/cam1/video", params={"start": "00:01:00", "duration": 10}).status_code == 422
     gone = c.get("/api/recordings/cam1/video", params={"start": rfc3339(T0 - timedelta(hours=1)), "duration": 60})
     assert gone.status_code == 404
@@ -292,7 +293,7 @@ def test_video_chunk_limits_and_missing_recording(make, mtx, clock):
 # --- 사건 클립 ---------------------------------------------------------------------
 
 def test_case_clip_waits_until_the_window_is_recorded_then_serves_it(make, mtx, clock):
-    clock.t = T0 + timedelta(seconds=3)                 # 경보 3초 뒤 (구간 끝 +10초 아직 안 옴)
+    clock.t = T0 + timedelta(seconds=3)                 # 경보 3초 뒤 (구간 끝 +5초 아직 안 옴)
     mtx.spans["cam1"] = [Span(T0 - timedelta(seconds=60), 63.0)]
     mtx.spans["cam2"] = [Span(T0 - timedelta(seconds=60), 63.0)]
     c = make()
@@ -300,19 +301,19 @@ def test_case_clip_waits_until_the_window_is_recorded_then_serves_it(make, mtx, 
 
     info = c.get("/api/cases/1/clips").json()
     assert (info["anchor"], info["anchor_time"]) == ("event", rfc3339(T0))
-    assert info["start"] == rfc3339(T0 - timedelta(seconds=20)) and info["end"] == rfc3339(T0 + timedelta(seconds=10))
+    assert info["start"] == rfc3339(T0 - timedelta(seconds=30)) and info["end"] == rfc3339(T0 + timedelta(seconds=5))
     assert [(x["camera_id"], x["is_case_camera"], x["retry_after"]) for x in info["clips"]] == [
-        ("cam1", True, 9), ("cam2", False, 9)]
+        ("cam1", True, 4), ("cam2", False, 4)]
 
     wait = c.get("/api/cases/1/clips/cam1.mp4")
-    assert wait.status_code == 202 and wait.headers["retry-after"] == "9"
+    assert wait.status_code == 202 and wait.headers["retry-after"] == "4"
 
     clock.t = T0 + timedelta(seconds=13)
     mtx.spans["cam1"] = [Span(T0 - timedelta(seconds=60), 73.0)]
     ok = c.get("/api/cases/1/clips/cam1.mp4")
     assert ok.status_code == 200 and ok.headers["content-type"] == "video/mp4"
-    assert parse_abs_time(mtx.gets[-1]["start"]) == T0 - timedelta(seconds=20)
-    assert float(mtx.gets[-1]["duration"]) == 30.0
+    assert parse_abs_time(mtx.gets[-1]["start"]) == T0 - timedelta(seconds=30)
+    assert float(mtx.gets[-1]["duration"]) == 35.0
 
 
 def test_late_alert_clip_asks_mediamtx_for_the_original_scene(make, mtx, clock):
@@ -322,7 +323,7 @@ def test_late_alert_clip_asks_mediamtx_for_the_original_scene(make, mtx, clock):
     info = c.get("/api/cases/1/clips").json()
     assert info["anchor"] == "event" and info["anchor_time"] == rfc3339(T0)
     assert c.get("/api/cases/1/clips/cam1.mp4").status_code == 200
-    assert parse_abs_time(mtx.gets[-1]["start"]) == T0 - timedelta(seconds=20)
+    assert parse_abs_time(mtx.gets[-1]["start"]) == T0 - timedelta(seconds=30)
 
 
 def test_simulator_alert_uses_received_time(make, mtx, clock):
@@ -335,11 +336,11 @@ def test_simulator_alert_uses_received_time(make, mtx, clock):
 
 
 def test_case_clip_partial_and_missing_recordings(make, mtx, clock):
-    mtx.spans["cam1"] = [Span(T0 - timedelta(seconds=5), 15.0)]   # 구간 30초 중 15초만
+    mtx.spans["cam1"] = [Span(T0 - timedelta(seconds=5), 15.0)]   # 구간 35초(-30 ~ +5) 중 10초만
     c = make()
     c.post("/api/events", json=event_body(rfc3339(T0)))
     cam1, cam2 = c.get("/api/cases/1/clips").json()["clips"]
-    assert (cam1["status"], cam1["covered_sec"], cam1["partial"], cam1["has_recording"]) == ("recorded", 15.0, True, True)
+    assert (cam1["status"], cam1["covered_sec"], cam1["partial"], cam1["has_recording"]) == ("recorded", 10.0, True, True)
     assert (cam2["status"], cam2["covered_sec"], cam2["has_recording"]) == ("no_recording", 0.0, False)
     assert c.get("/api/cases/1/clips/cam2.mp4").status_code == 404
     assert c.get("/api/cases/99/clips").status_code == 404
@@ -356,12 +357,12 @@ def test_clip_starts_where_recording_starts_when_an_older_recording_exists(make,
     rec_start = T0 - timedelta(seconds=5)
     mtx.spans["cam1"] = [Span(T0 - timedelta(days=1), 6.0), Span(rec_start, 60.0)]
     c = make()
-    c.post("/api/events", json=event_body(rfc3339(T0)))            # 구간: T0-20초 ~ T0+10초
+    c.post("/api/events", json=event_body(rfc3339(T0)))            # 구간: T0-30초 ~ T0+5초
     info = c.get("/api/cases/1/clips").json()
     assert info["clips"][0]["video_start"] == rfc3339(rec_start)
     r = c.get("/api/cases/1/clips/cam1.mp4")
     assert r.status_code == 200 and r.headers["x-video-start"] == rfc3339(rec_start)
-    assert parse_abs_time(mtx.gets[-1]["start"]) == rec_start and float(mtx.gets[-1]["duration"]) == 15.0
+    assert parse_abs_time(mtx.gets[-1]["start"]) == rec_start and float(mtx.gets[-1]["duration"]) == 10.0
 
     chunk = c.get("/api/recordings/cam1/video", params={"start": rfc3339(T0 - timedelta(seconds=30)), "duration": 40})
     assert chunk.status_code == 200 and parse_abs_time(mtx.gets[-1]["start"]) == rec_start
@@ -384,7 +385,7 @@ def test_cached_clip_is_served_after_recording_is_gone_and_mediamtx_is_down(make
     assert listing.status_code == 200
     cam1, cam2 = listing.json()["clips"]
     assert (cam1["status"], cam1["has_recording"], cam1["retry_after"]) == ("cached", True, 0)
-    assert cam1["video_start"] == first.headers["x-video-start"] and cam1["covered_sec"] == 30.0
+    assert cam1["video_start"] == first.headers["x-video-start"] and cam1["covered_sec"] == 35.0
     assert (cam2["status"], cam2["has_recording"]) == ("unavailable", None)
 
 

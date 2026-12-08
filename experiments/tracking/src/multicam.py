@@ -96,6 +96,15 @@ class DualStats:
         return "\n".join(lines)
 
 
+def store_view(judge, resolve):
+    """전체 카메라의 추적 번호 → 판정이 쓰는 손님 번호 (신원 합침 + 번호 맞바뀜 되돌리기).
+
+    경보(RiskEvent.person_id)는 이 번호로 나간다 — 화면에 그릴 때 같은 변환을 써야 경보 색이 그 손님 상자에 붙는다."""
+    if resolve is None:
+        return judge.store_id
+    return lambda person_id: judge.store_id(resolve(person_id))
+
+
 class MultiCameraPipeline:
     def __init__(self, config: AppConfig, overview: CameraWorker, detail: CameraWorker | None,
                  overview_cam: CameraConfig, detail_cam: CameraConfig | None, judge: DualJudge,
@@ -115,6 +124,9 @@ class MultiCameraPipeline:
         """서버 결제 기록 (LivePaymentFeed) — RiskEngine 이 읽는다. 여기서는 0점만 알려 준다."""
         self.alert_sink = None
         """경보 보내기 (src/sinks/alert_sink.AlertSink) — 판정이 나오면 전체 카메라 장면과 함께 보낸다."""
+        self.frame_hooks: list = []
+        """장면마다 판정 단계 뒤에 부른다: hook(카메라, 장면, 작업자 결과, 상품 상자, 판정들, 번호 풀기) — 보기만 하는 출구
+        (src/sinks/ai_view.AiView). 판정에는 아무것도 돌려주지 않는다. 비어 있으면 예전 그대로 돈다."""
         self.on_start: list = []
         """실시간 공통 0점이 정해지면 부른다 (start_s) — 시험용 가짜 기록 쓰기 등."""
 
@@ -213,6 +225,7 @@ class MultiCameraPipeline:
                 logs[cam]["identities"].write_many(ids)
                 logs[cam]["take_candidates"].write_many(step.takes)
                 resolve = worker.registry.resolve if worker.registry is not None else None
+                view_id = resolve
                 appearance = worker.registry.appearance if worker.registry is not None else None
                 for o in ids:
                     if o.person_id > 0:
@@ -229,6 +242,7 @@ class MultiCameraPipeline:
                     products = self._products(frame, product_files) if fusion.item_tracks and fusion.item_tracks_detail else None
                     self.judge.detail_step(frame.pts_ms, ids, step.takes, visits, appearance, resolve,
                                            step.slot_changes, step.open_visits, products)
+                    events = []
                 else:
                     if self.sensor_feed is not None:
                         for s in self.sensor_feed.poll():
@@ -237,6 +251,7 @@ class MultiCameraPipeline:
                     products = self._products(frame, product_files) if fusion.overview_count else None
                     events, records = self.judge.overview_step(frame, ids, worker.registry.merges,
                                                                appearance, resolve, products)
+                    view_id = store_view(self.judge, resolve)   # 판정이 쓰는 손님 번호 (번호 맞바뀜을 되돌린 것까지)
                     for pid in sorted({resolve(o.person_id) for o in ids if o.person_id > 0}):
                         value = worker.registry.recent_consistency(pid)
                         if value is not None:
@@ -251,6 +266,8 @@ class MultiCameraPipeline:
                         self._report(e)
                         self._alert(e, frame)
                     last_overview = frame
+                for hook in self.frame_hooks:
+                    hook(cam, frame, step, products, events, view_id)
         except KeyboardInterrupt:
             # 실시간은 사람이 멈춘다 (Ctrl+C) — 여기까지의 기록을 닫고 아래 '영상 끝' 처리를 그대로 한다
             print("멈춤 — 여기까지의 기록을 정리합니다")
@@ -324,7 +341,9 @@ class MultiCameraPipeline:
 
     def _alert(self, event, frame) -> None:
         if self.alert_sink is not None:
-            self.alert_sink.send(event, getattr(frame, "image", None))
+            # 가진 물건의 종류별 개수를 경보에 실어 보낸다 (앱의 사건 상세) — 판정 기록(RiskEvent)은 그대로다
+            self.alert_sink.send(event, getattr(frame, "image", None),
+                                 kinds=self.judge.risk.book.kinds_of(event.person_id))
 
     @staticmethod
     def _report(event) -> None:

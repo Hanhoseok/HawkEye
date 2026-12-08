@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS cases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL, camera_id TEXT NOT NULL, person_id INTEGER NOT NULL,
     level TEXT NOT NULL, state TEXT NOT NULL,
-    taken INTEGER, paid INTEGER, unpaid INTEGER, reason TEXT, identity_check REAL, items TEXT,
+    taken INTEGER, paid INTEGER, unpaid INTEGER, reason TEXT, identity_check REAL, items TEXT, kinds TEXT,
     last_event_id INTEGER,
     resolution TEXT, resolution_note TEXT, resolved_at TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -50,6 +50,9 @@ class Store:
         self._db = sqlite3.connect(str(db_path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        if "kinds" not in {r["name"] for r in self._db.execute("PRAGMA table_info(cases)")}:
+            self._db.execute("ALTER TABLE cases ADD COLUMN kinds TEXT")   # 옛 DB — 칸만 덧붙인다 (기존 사건은 NULL)
+            self._db.commit()
         self._lock = threading.Lock()
         self._last_ts = datetime.min.replace(tzinfo=timezone.utc)
 
@@ -98,10 +101,11 @@ class Store:
             reopen = ", resolution=NULL, resolution_note=NULL, resolved_at=NULL" if d.reopened else ""
             self._db.execute(
                 f"UPDATE cases SET level=?, state=?, taken=?, paid=?, unpaid=?, reason=?, identity_check=?,"
-                f" items=?, last_event_id=?, updated_at=?{reopen} WHERE id=?",
+                f" items=?, kinds=?, last_event_id=?, updated_at=?{reopen} WHERE id=?",
                 (d.level, d.state, ev.get("taken"), ev.get("paid"), ev.get("unpaid"), ev.get("reason"),
                  ev.get("identity_check"),
                  json.dumps(ev["items"], ensure_ascii=False) if ev.get("items") is not None else None,
+                 json.dumps(ev["kinds"], ensure_ascii=False) if ev.get("kinds") is not None else None,
                  event_id, now, case_id),
             )
         return self._case(case_id), d.notify
@@ -130,6 +134,7 @@ class Store:
     def _case_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         c = {k: row[k] for k in CASE_FIELDS}
         c["items"] = json.loads(row["items"]) if row["items"] else None
+        c["kinds"] = json.loads(row["kinds"]) if row["kinds"] else None
         last = self._db.execute("SELECT has_snapshot FROM events WHERE id=?", (row["last_event_id"],)).fetchone()
         c["has_snapshot"] = bool(last and last["has_snapshot"])
         return c
@@ -153,12 +158,17 @@ class Store:
             return c
 
     def list_cases(self, state: str | None = None, updated_since: str | None = None,
-                   limit: int = 100) -> list[dict[str, Any]]:
+                   limit: int = 100, resolution: str | None = None,
+                   updated_before: str | None = None) -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM cases WHERE 1=1", []
         if state:
             sql += " AND state=?"; args.append(state)
         if updated_since:
             sql += " AND updated_at > ?"; args.append(updated_since)
+        if resolution:
+            sql += " AND resolution=?"; args.append(resolution)
+        if updated_before:
+            sql += " AND updated_at < ?"; args.append(updated_before)
         sql += " ORDER BY updated_at DESC LIMIT ?"; args.append(limit)
         with self._lock:
             rows = self._db.execute(sql, args).fetchall()

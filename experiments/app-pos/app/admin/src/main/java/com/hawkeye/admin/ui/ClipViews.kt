@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.hawkeye.admin.AppGraph
 import com.hawkeye.admin.data.CaseClips
 import com.hawkeye.admin.data.VideoState
+import com.hawkeye.admin.domain.ClipLabel
 import com.hawkeye.admin.domain.retryDelayMs
 import com.hawkeye.admin.ui.components.Chip
 import com.hawkeye.admin.ui.components.Note
@@ -50,7 +51,7 @@ fun VideoFrame(modifier: Modifier = Modifier, content: @Composable BoxScope.() -
  */
 @Composable
 fun RecordedVideo(absoluteUrl: String, onReady: (VideoState.Ready) -> Unit = {}, onPosition: ((Long) -> Unit)? = null,
-                  maxTries: Int = 20) {
+                  maxTries: Int = 20, startMs: Long = 0L, seek: SeekRequest? = null, onEnded: (() -> Unit)? = null) {
     val api = remember { AppGraph.alerts.api() }
     var state by remember(absoluteUrl) { mutableStateOf<VideoState?>(null) }
     var tries by remember(absoluteUrl) { mutableIntStateOf(0) }
@@ -76,12 +77,13 @@ fun RecordedVideo(absoluteUrl: String, onReady: (VideoState.Ready) -> Unit = {},
             is VideoState.Unavailable -> Box(Modifier.fillMaxSize().clickable { tries++ }) {
                 Veil(Icons.Rounded.ErrorOutline, "녹화 영상을 받지 못했어요", "${s.reason} · 눌러서 다시 시도")
             }
-            is VideoState.Ready -> HttpVideoPlayer(url = absoluteUrl, headers = api.authHeaders(), modifier = Modifier.fillMaxSize(), onPosition = onPosition)
+            is VideoState.Ready -> HttpVideoPlayer(url = absoluteUrl, headers = api.authHeaders(), modifier = Modifier.fillMaxSize(),
+                startMs = startMs, onPosition = onPosition, seek = seek, onEnded = onEnded)
         }
     }
 }
 
-/** 사건 상세의 '관련 영상': 경보 전후 30초를 카메라별로. 경보 카메라가 먼저. */
+/** 사건 상세의 '관련 영상': 경보 앞뒤(서버 설정, 기본 30초 전 ~ 5초 뒤)를 카메라별로. 경보 카메라가 먼저. */
 @Composable
 fun CaseClipsSection(clips: CaseClips) {
     val api = remember { AppGraph.alerts.api() }
@@ -91,7 +93,7 @@ fun CaseClipsSection(clips: CaseClips) {
     val c = Hawk.colors
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("관련 영상", trailing = "경보 20초 전부터 10초 뒤까지")
+        SectionLabel("관련 영상", trailing = ClipLabel.window(clips.start, clips.end, clips.anchorTime))
         if (ordered.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ordered.forEach { cl ->

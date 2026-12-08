@@ -135,10 +135,15 @@ object StatusSummaries {
         else -> 0
     }
 
-    /** "과자 1, 음료 1을 결제하지 않았어요." 품목이 없으면 "미결제 2개예요." */
+    /**
+     * "과자 1, 음료 1을 결제하지 않았어요." 품목별 결제(items)가 없고 가진 물건의 종류(kinds)가 전부 미결제면
+     * "칸타타 1개를 결제하지 않았어요." 그것도 아니면 "미결제 2개예요."
+     */
     fun unpaidPhrase(c: CaseSummary): String {
         val missing = c.items.orEmpty().filter { it.taken > it.paid }.map { "${it.name} ${it.taken - it.paid}" }
-        return if (missing.isEmpty()) "미결제 ${c.unpaid}개예요." else "${Korean.objectOf(missing.joinToString(", "))} 결제하지 않았어요."
+        if (missing.isNotEmpty()) return "${Korean.objectOf(missing.joinToString(", "))} 결제하지 않았어요."
+        val kinds = Products.line(c.kinds)
+        return if (kinds != null && Products.allUnpaid(c)) "${Korean.objectOf(kinds)} 결제하지 않았어요." else "미결제 ${c.unpaid}개예요."
     }
 
     private fun countToday(cases: List<CaseSummary>, now: Instant, zone: ZoneId): Int {

@@ -1,6 +1,9 @@
 package com.hawkeye.admin.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,11 +23,15 @@ class ApiClient(
 ) {
     private val base = settings.baseUrl.trimEnd('/')
 
-    suspend fun listCases(state: String? = null, updatedSince: String? = null, limit: Int? = null): List<CaseSummary> =
+    /** 최신순. resolution = 그 처리의 사건만, updatedBefore = 그 시각보다 옛 것 (다음 쪽 이어 받기). */
+    suspend fun listCases(state: String? = null, updatedSince: String? = null, limit: Int? = null,
+                          resolution: String? = null, updatedBefore: String? = null): List<CaseSummary> =
         Protocol.parseCases(get(url("/api/cases") {
             state?.let { addQueryParameter("state", it) }
             updatedSince?.let { addQueryParameter("updated_since", it) }
             limit?.let { addQueryParameter("limit", it.toString()) }
+            resolution?.let { addQueryParameter("resolution", it) }
+            updatedBefore?.let { addQueryParameter("updated_before", it) }
         }))
 
     suspend fun getCase(caseId: Int): CaseDetail = Protocol.parseCaseDetail(get(url("/api/cases/$caseId")))
@@ -115,6 +122,35 @@ class ApiClient(
             }
         }.getOrElse { VideoState.Unavailable(it.message ?: "연결하지 못했습니다") }
     }
+
+    /**
+     * MP4 를 통째로 받아 [sink] 에 쓴다 (사건 클립 내려받기). 받은 바이트 수를 돌려준다.
+     * 200 만 성공 — 202(아직 녹화 중) · 404(녹화 없음) · 그 밖은 까닭을 담아 던진다. sink 는 닫지 않는다.
+     */
+    suspend fun download(absoluteUrl: String, sink: java.io.OutputStream): Long = withContext(Dispatchers.IO) {
+        val call = http.newCall(request(absoluteUrl.toHttpUrl()).build())
+        // 받는 것은 막힌 채 도는 일이라 코루틴 취소만으로는 안 멈춘다 — 취소되면(화면을 나가면) 요청을 끊어 바로 멈추게 한다
+        val watcher = launch { try { awaitCancellation() } finally { call.cancel() } }
+        try {
+            receive(call, sink)
+        } catch (e: java.io.IOException) {
+            ensureActive()          // 취소로 끊긴 것이면 '연결 오류'가 아니라 취소로 알린다
+            throw e
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private fun receive(call: okhttp3.Call, sink: java.io.OutputStream): Long =
+        call.execute().use { r ->
+            when (r.code) {
+                200 -> r.body!!.byteStream().copyTo(sink)
+                202 -> throw ApiException(202, "아직 녹화 중인 구간이에요. 잠시 뒤 다시 눌러 주세요")
+                404 -> throw ApiException(404, "녹화가 남아 있지 않아요")
+                401 -> throw ApiException(401, "API 키가 맞지 않습니다")
+                else -> throw ApiException(r.code, "녹화 서버 오류 (HTTP ${r.code})")
+            }
+        }
 
     // --- 보관함 (서버 docs/design.md §11) ---
 

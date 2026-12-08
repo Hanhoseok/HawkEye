@@ -19,6 +19,8 @@
 - 상품 모델을 두 카메라의 모든 장면에 돌려 판정에 넘긴다 (든 사람 · 임시 개수 · 물건 장부). 끄려면 --no-products.
 - --sensor-dir · --payment-dir : 서버 수신기가 기록을 쌓는 폴더 (relay_server.py --out, payment_receiver.py --out).
   주면 그 기록을 들어오는 대로 판정에 넣는다. 안 주면 영상만으로 판정한다 (결제 = 계산대 체류).
+- --ai-stream : 탐지 화면을 중계기의 cam1_ai · cam2_ai 로 보낸다 (src/sinks/ai_view.py) — 관리자 앱 라이브의 'AI 탐지 화면'.
+  판정에는 영향이 없다 (밀리면 장면을 버린다).
 - --event-delay : 영상이 서버에 닿기까지의 늦음 + 기기 시계 차이(초). **재지 않은 값** — 기본 0 (src/inputs/live_feeds.py).
 - 멈추기: Ctrl+C. 그때까지의 기록을 정리하고 요약을 낸다. 기록은 outputs/<--out>/.
 
@@ -142,6 +144,10 @@ def main() -> int:
     ap.add_argument("--event-delay", type=float, default=0.0, help="센서 · 결제 시각에 더할 늦음(초) — 영상 송출 지연 + 시계 차이")
     ap.add_argument("--alert-server", help="경보 서버 주소 (예: http://127.0.0.1:8000). API 키는 환경변수 HAWKEYE_API_KEY")
     ap.add_argument("--camera-id", default="cam1", help="경보 서버에 보낼 카메라 이름 (기본 cam1)")
+    ap.add_argument("--ai-stream", nargs="?", const="", metavar="rtsp://주소:8554",
+                    help="탐지 화면(사람 상자 · 번호 · 경보 단계 · 상품 상자)을 <카메라>_ai 로 보낸다 — 관리자 앱 라이브의 AI 탐지 화면. "
+                         "주소를 안 쓰면 이 서버의 중계기 (HAWKEYE_AI_RTSP → Tailscale IP)")
+    ap.add_argument("--detail-camera-id", default="cam2", help="진열대 카메라의 AI 화면을 보낼 카메라 이름 (기본 cam2)")
     ap.add_argument("--out", default="live_run", help="outputs/ 아래 기록 폴더 (기본 live_run)")
     ap.add_argument("--set", action="append", default=[], metavar="절.키=값", help="설정 덮어쓰기 (dual_eval 과 같음)")
     args = ap.parse_args()
@@ -206,6 +212,8 @@ def main() -> int:
                    if args.sensor_dir else None)
     payment_feed = LivePaymentFeed(JsonlTail(args.payment_dir, "payments.jsonl"), args.event_delay) if args.payment_dir else None
     alert = AlertSink.create(args.alert_server, args.camera_id, cfg.alerts.client_path)
+    if alert is not None:
+        alert.unsent_path = Path(out_dir) / "alerts_unsent.jsonl"   # 끝날 때 못 보낸 경보가 있으면 여기 남는다
     pipe = multicam.build_multicam(cfg, out_dir, build_detector=build_detector,
                                    build_tracker=build_tracker, build_embedder=build_embedder,
                                    build_item_detector=build_item_detector, IdentityRegistry=IdentityRegistry,
@@ -213,6 +221,15 @@ def main() -> int:
                                    PaymentFeed=PaymentFeed, live_products=not args.no_products, sensor_feed=sensor_feed,
                                    payment_feed=payment_feed, alert_sink=alert)
     pipe.judge.detail_point = dual_eval.detail_point_for(pair)   # 녹화본 판정과 같게 (카메라 자리 되돌림)
+    ai_view = None
+    if args.ai_stream is not None:
+        from src.sinks.ai_view import AiView, load_streamer
+
+        names = {pipe.overview_cam.name: args.camera_id}
+        if pipe.detail_cam is not None:
+            names[pipe.detail_cam.name] = args.detail_camera_id
+        ai_view = AiView(load_streamer(cfg.alerts.client_path, args.ai_stream), names, pipe.overview_cam.name)
+        pipe.frame_hooks.append(ai_view)
     watch_speed(pipe.overview, pipe.overview_cam.name, multicam.is_live_source(pipe.overview_cam.source))
     if pipe.detail is not None:
         watch_speed(pipe.detail, pipe.detail_cam.name, multicam.is_live_source(pipe.detail_cam.source))
@@ -229,11 +246,19 @@ def main() -> int:
     print(f"{basis} · 카메라 자리 {place} · 센서 레인 {','.join(lanes) if lanes else '없음'} · 장치 {cfg.detector.device} · "
           f"상품 상자 {'넘김' if pipe.product_detector is not None else '안 넘김'} · "
           f"센서 {args.sensor_dir or '없음'} · 결제 {args.payment_dir or '없음 (계산대 체류 = 결제)'} · "
-          f"경보 {alert.server if alert is not None else '안 보냄'}", flush=True)
-    stats = pipe.run()
+          f"경보 {alert.server if alert is not None else '안 보냄'} · "
+          f"AI 화면 {', '.join(f'{v}_ai' for v in ai_view.cameras.values()) if ai_view is not None else '안 보냄'}", flush=True)
+    try:
+        stats = pipe.run()
+    finally:
+        ai_line = ai_view.close() if ai_view is not None else None
     print(stats.summary())
+    if ai_line:
+        print(ai_line)
     for w in watches:
         print(f"카메라 자리 확인 : {w.camera} {w.checks}번, 알림 {w.warnings}번")
+    if alert is not None and alert.unsent:
+        return 1                                   # 못 보낸 경보가 있다 — 요약의 '못 보냄' 줄과 alerts_unsent.jsonl
     return 0 if sum(stats.frames.values()) else 1
 
 

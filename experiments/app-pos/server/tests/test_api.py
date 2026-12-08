@@ -105,6 +105,22 @@ def test_items_are_kept_for_item_level_display(client):
     assert client.get(f"/api/cases/{r['case_id']}").json()["items"] == items
 
 
+def test_kinds_are_kept_and_follow_the_latest_event(client):
+    """가진 물건의 종류별 개수 — 결제는 종류별로 모르므로 items 와 따로 온다. 마지막 경보의 것이 사건에 남는다."""
+    r = client.post("/api/events", json=body(level="WARNING", kinds=[{"name": "cantata", "count": 1}])).json()
+    assert client.get(f"/api/cases/{r['case_id']}").json()["kinds"] == [{"name": "cantata", "count": 1}]
+    assert client.get("/api/cases").json()[0]["kinds"] == [{"name": "cantata", "count": 1}]
+    kinds = [{"name": "cantata", "count": 1}, {"name": "?", "count": 1}]
+    client.post("/api/events", json=body(level="HIGH_RISK", kinds=kinds))
+    assert client.get(f"/api/cases/{r['case_id']}").json()["kinds"] == kinds
+    assert client.post("/api/events", json=body(kinds=[{"name": "cantata"}])).status_code == 422   # 개수 없음
+
+
+def test_case_without_kinds_has_none(client):
+    r = client.post("/api/events", json=body()).json()
+    assert client.get(f"/api/cases/{r['case_id']}").json()["kinds"] is None
+
+
 def test_resolution_closes_case_and_is_recorded(client):
     cid = client.post("/api/events", json=body()).json()["case_id"]
     r = client.post(f"/api/cases/{cid}/resolution", json={"resolution": "false_alarm", "note": "지갑 꺼냄"})
@@ -133,6 +149,54 @@ def test_escalation_after_resolution_reopens_case(client):
     detail = client.get(f"/api/cases/{cid}").json()
     assert (detail["state"], detail["resolution"]) == ("active", None)
     assert [h["resolution"] for h in detail["resolutions"]] == ["paid_confirmed"]
+
+
+def test_theft_record_is_a_resolution_and_can_be_listed(client):
+    """'확인 및 기록' — 처리 종류 하나다 (상태는 resolved). 절도 기록만 따로 받을 수 있다."""
+    a = client.post("/api/events", json=body("HIGH_RISK", person_id=1)).json()["case_id"]
+    b = client.post("/api/events", json=body("HIGH_RISK", person_id=2)).json()["case_id"]
+    client.post("/api/events", json=body("HIGH_RISK", person_id=3))
+    assert client.post(f"/api/cases/{a}/resolution", json={"resolution": "theft_recorded", "note": "신고함"}).status_code == 200
+    client.post(f"/api/cases/{b}/resolution", json={"resolution": "false_alarm"})
+    detail = client.get(f"/api/cases/{a}").json()
+    assert (detail["state"], detail["resolution"], detail["resolution_note"]) == ("resolved", "theft_recorded", "신고함")
+    thefts = client.get("/api/cases", params={"resolution": "theft_recorded"}).json()
+    assert [c["id"] for c in thefts] == [a]
+    assert client.get("/api/cases", params={"resolution": "maybe"}).status_code == 422
+    assert client.get("/api/stats").json()["resolutions"] == {"theft_recorded": 1, "false_alarm": 1}
+
+
+def test_theft_record_can_be_changed_to_paid_and_leaves_the_list(client):
+    """절도 기록의 '정상 결제 처리' — 처리를 다시 받아 이력을 쌓고, 절도 기록 목록에서 빠진다."""
+    cid = client.post("/api/events", json=body("HIGH_RISK")).json()["case_id"]
+    client.post(f"/api/cases/{cid}/resolution", json={"resolution": "theft_recorded"})
+    client.post(f"/api/cases/{cid}/resolution", json={"resolution": "paid_confirmed"})
+    detail = client.get(f"/api/cases/{cid}").json()
+    assert (detail["state"], detail["resolution"]) == ("resolved", "paid_confirmed")
+    assert [h["resolution"] for h in detail["resolutions"]] == ["theft_recorded", "paid_confirmed"]
+    assert client.get("/api/cases", params={"resolution": "theft_recorded"}).json() == []
+
+
+def test_higher_alert_reopens_a_theft_record(client):
+    cid = client.post("/api/events", json=body("WARNING")).json()["case_id"]
+    client.post(f"/api/cases/{cid}/resolution", json={"resolution": "theft_recorded"})
+    client.post("/api/events", json=body("HIGH_RISK"))
+    detail = client.get(f"/api/cases/{cid}").json()
+    assert (detail["state"], detail["resolution"]) == ("active", None)
+
+
+def test_list_can_continue_into_older_cases(client):
+    """updated_before — 최신순 목록을 옛 쪽으로 이어 받는다 (절도 기록이 한 쪽을 넘을 때)."""
+    ids = []
+    for pid in (1, 2, 3):
+        cid = client.post("/api/events", json=body("HIGH_RISK", person_id=pid)).json()["case_id"]
+        client.post(f"/api/cases/{cid}/resolution", json={"resolution": "theft_recorded"})
+        ids.append(cid)
+    q = {"resolution": "theft_recorded", "limit": 2}
+    first = client.get("/api/cases", params=q).json()
+    assert [c["id"] for c in first] == [ids[2], ids[1]]
+    rest = client.get("/api/cases", params={**q, "updated_before": first[-1]["updated_at"]}).json()
+    assert [c["id"] for c in rest] == [ids[0]]
 
 
 def test_list_can_filter_by_state(client):

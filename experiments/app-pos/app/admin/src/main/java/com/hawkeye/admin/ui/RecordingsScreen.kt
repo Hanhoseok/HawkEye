@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +50,7 @@ import com.hawkeye.admin.data.RecordingSpan
 import com.hawkeye.admin.domain.AlertTime
 import com.hawkeye.admin.domain.DayBar
 import com.hawkeye.admin.domain.RecordingNav
+import com.hawkeye.admin.domain.RecordingPieces
 import com.hawkeye.admin.ui.components.AppBar
 import com.hawkeye.admin.ui.components.BarMark
 import com.hawkeye.admin.ui.components.ButtonKind
@@ -59,6 +62,7 @@ import com.hawkeye.admin.ui.components.RowDivider
 import com.hawkeye.admin.ui.components.ScreenTitle
 import com.hawkeye.admin.ui.components.Segmented
 import com.hawkeye.admin.ui.components.TimeBar
+import com.hawkeye.admin.ui.components.Veil
 import com.hawkeye.admin.ui.theme.Hawk
 import com.hawkeye.admin.ui.theme.HawkType
 import java.time.Duration
@@ -74,7 +78,9 @@ private val hmFmt = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
  * 지난 영상: 카메라·날짜를 고르면 그 날을 막대 하나로 (녹화 구간 칠함 + 경보 장면 시각 표시), 아래에 녹화 구간 목록.
- * 막대 구간이나 목록·시각을 고르면 그 시각부터 1분씩 재생한다. startIso 가 오면(사건 상세의 '경보 1분 전부터') 바로 재생.
+ * 막대나 목록·시각을 고르면 그 시각이 든 10분 조각을 받아 그 시각부터 재생한다 (조각 = 이어진 녹화를 벽시계 10분 눈금으로 자른 것).
+ * 재생 중에는 이어진 녹화 전체를 타임라인으로 보여 주고, 누르거나 끌면 그 자리의 조각으로 간다. 조각이 끝나면 다음 조각으로 넘어간다.
+ * startIso 가 오면(사건 상세의 '경보 1분 전부터') 바로 재생.
  * onBack = null 이면 아래 탭 화면.
  */
 @Composable
@@ -90,7 +96,14 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
     var alertsComplete by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var chunkStart by remember { mutableStateOf(startIso) }
+    var listFailed by remember { mutableStateOf(false) }      // 녹화 목록 조회 실패 (녹화가 없는 것과 다르다)
+    // 보고 있는 조각. wanted = 아직 녹화 목록을 못 받아 조각을 못 고른 '가려는 시각' (사건 상세에서 넘어온 직후).
+    var piece by remember { mutableStateOf<RecordingPieces.Piece?>(null) }
+    var wanted by remember { mutableStateOf(startIso?.let(DayBar::parse)) }
+    var linked by remember { mutableStateOf<RecordingPieces.Piece?>(null) }   // startIso 로 열린 조각 (뒤로 = 사건 상세로)
+    var startMs by remember { mutableLongStateOf(0L) }
+    var seek by remember { mutableStateOf<SeekRequest?>(null) }
+    var seekCount by remember { mutableIntStateOf(0) }
     var videoStart by remember { mutableStateOf<String?>(null) }
     var position by remember { mutableLongStateOf(0L) }
     var reload by remember { mutableIntStateOf(0) }
@@ -122,12 +135,41 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
         if (camera.isBlank() || !recordingsOn) return@LaunchedEffect
         loading = true
         runCatching { repo.recordings(camera, fromIso, toIso) }
-            .onSuccess { r -> spans = r.spans.sortedByDescending { it.start }; message = null }
-            .onFailure { message = "녹화 목록을 받지 못했어요: ${it.message}" }
+            .onSuccess { r -> spans = r.spans.sortedByDescending { it.start }; message = null; listFailed = false }
+            .onFailure { message = "녹화 목록을 받지 못했어요: ${it.message}"; listFailed = true }
         runCatching { repo.alertTimes(camera, dayFrom, dayTo) }
             .onSuccess { (times, complete) -> alerts = times; alertsComplete = complete }
             .onFailure { alertsComplete = false }
         loading = false
+    }
+
+    val runs = remember(spans) { RecordingPieces.runs(spans) }
+    val pieces = remember(runs) { runs.flatMap(RecordingPieces::split) }
+
+    /** t 가 든 조각으로. 같은 조각이면 영상을 다시 받지 않고 자리만 옮긴다. 조각이 없으면(녹화 없음) false. */
+    fun goTo(t: Instant): Boolean {
+        val p = RecordingPieces.indexAt(pieces, t)?.let(pieces::get) ?: return false
+        val offset = RecordingPieces.offsetMs(p, t)
+        if (p == piece) {
+            seek = SeekRequest(offset, ++seekCount)
+        } else {
+            piece = p; startMs = offset; seek = null; videoStart = null
+        }
+        position = offset
+        return true
+    }
+    fun close() { piece = null; wanted = null; seek = null; videoStart = null; position = 0 }
+    // 사건 상세에서 넘어온 시각: 그 날의 녹화 목록을 받은 뒤 조각을 고른다.
+    LaunchedEffect(pieces, wanted, loading) {
+        val t = wanted ?: return@LaunchedEffect
+        if (loading) return@LaunchedEffect
+        when {
+            goTo(t) -> linked = piece
+            // 목록만 못 받은 것이면 그 시각부터 10분을 바로 요청한다 (영상 쪽은 될 수 있다 — 녹화가 없으면 영상 자리가 알려 준다)
+            listFailed -> { piece = RecordingPieces.direct(t); linked = piece; startMs = 0; seek = null; videoStart = null; position = 0 }
+            else -> message = "그 시각에는 녹화가 없어요"
+        }
+        wanted = null
     }
 
     val c = Hawk.colors
@@ -136,12 +178,12 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
         .map { BarMark(DayBar.fraction(it.at, from, to), it.exact, c.danger) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        val playing = chunkStart
+        val playing = piece
         // ---- 머리 ----
-        if (playing != null) {
-            val span = spans.firstOrNull { s -> DayBar.countIn(listOf(DayBar.parse(playing) ?: Instant.EPOCH), s) == 1 }
-            AppBar(span?.let { spanTitle(it, zone) } ?: "지난 영상", onBack = {
-                if (startIso != null && onBack != null && playing == startIso) onBack() else { chunkStart = null; videoStart = null; position = 0 }
+        if (playing != null || wanted != null) {
+            val run = playing?.let { RecordingPieces.runOf(runs, it) }
+            AppBar(run?.let { "${hm(it.start, zone)} ~ ${hm(it.end, zone)}" } ?: "지난 영상", onBack = {
+                if (onBack != null && (wanted != null || playing == linked)) onBack() else close()
             })
         } else if (onBack != null) {
             AppBar("지난 영상", onBack) { IconButton(onClick = { reload++ }) { Icon(Icons.Rounded.Refresh, "새로고침", tint = c.sub) } }
@@ -155,42 +197,65 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
                 Segmented(
                     options = cameras.map(::cameraLabel),
                     selected = cameras.indexOf(camera).coerceAtLeast(0),
-                    onSelect = { camera = cameras[it]; videoStart = null },
+                    onSelect = {
+                        // 재생 중에 카메라를 바꾸면 보던 시각을 새 카메라의 녹화에서 다시 찾는다 (목록을 받은 뒤).
+                        if (cameras[it] != camera) {
+                            val at = playing?.let { p -> DayBar.parse(RecordingNav.wallTime(videoStart, position) ?: "") ?: p.start.plusMillis(position) }
+                            camera = cameras[it]
+                            if (at != null) { piece = null; linked = null; videoStart = null; seek = null; wanted = at; loading = true }
+                        }
+                    },
                 )
             }
 
             if (playing != null) {
                 // ---- 재생 중 ----
-                val url = api.recordingVideoUrl(camera, playing, RecordingNav.CHUNK_SEC)
-                RecordedVideo(url, onReady = { videoStart = it.videoStart ?: playing }, onPosition = { position = it })
-                val wall = RecordingNav.wallTime(videoStart, position) ?: playing
+                val index = pieces.indexOf(playing)
+                val url = api.recordingVideoUrl(camera, RecordingNav.format(playing.start), playing.seconds)
+                key(url) {
+                    RecordedVideo(url, startMs = startMs, seek = seek, onReady = { videoStart = it.videoStart ?: playing.start.toString() },
+                        onPosition = { position = it },
+                        onEnded = { RecordingPieces.nextInRun(pieces, index)?.let { goTo(pieces[it].start) } })
+                }
+                val at = DayBar.parse(RecordingNav.wallTime(videoStart, position) ?: "") ?: playing.start.plusMillis(position)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.Bottom) {
                     Text("보고 있는 장면", style = HawkType.caption, color = c.faint, modifier = Modifier.weight(1f))
-                    Text(localTime(wall), style = HawkType.clock, color = c.text)
+                    Text(localTime(at.toString()), style = HawkType.clock, color = c.text)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HawkButton("1분 전", onClick = { chunkStart = RecordingNav.shift(playing, -60L); videoStart = null; position = 0 },
-                        kind = ButtonKind.WHITE, icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft, modifier = Modifier.weight(1f))
-                    HawkButton("1분 뒤", onClick = { chunkStart = RecordingNav.shift(playing, 60L); videoStart = null; position = 0 },
-                        kind = ButtonKind.WHITE, icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight, modifier = Modifier.weight(1f), iconEnd = true)
-                }
-                // 이 구간 막대 (재생 위치 · 경보)
-                val at = DayBar.parse(wall) ?: DayBar.parse(playing)!!
-                val span = spans.firstOrNull { DayBar.countIn(listOf(at), it) == 1 }
-                val from = span?.let { DayBar.parse(it.start) } ?: at.minus(Duration.ofMinutes(10))
-                val to = span?.let { DayBar.parse(it.start)?.plusMillis((it.duration * 1000).toLong()) } ?: at.plus(Duration.ofMinutes(10))
+                // 이어진 녹화 전체 (10분 조각 경계 · 재생 위치 · 경보). 누르거나 끌면 그 자리의 조각으로.
+                val run = RecordingPieces.runOf(runs, playing) ?: RecordingPieces.Run(playing.start, playing.end)
+                val from = run.start
+                val to = run.end
+                val inRun = pieces.filter { !it.start.isBefore(from) && !it.end.isAfter(to) }
                 BarCard {
                     TimeBar(
-                        segments = if (span != null) listOf(0f to 1f) else DayBar.segments(spans, from, to).map { it.start to it.end },
+                        segments = listOf(0f to 1f),
                         marks = marksIn(from, to), cursor = DayBar.fraction(at, from, to), barHeight = 22.dp,
-                        ticks = listOf(from, from.plus(Duration.between(from, to).dividedBy(2)), to).map { localHm(it.toString()) },
+                        ticks = listOf(from, from.plus(Duration.between(from, to).dividedBy(2)), to).map { hm(it, zone) },
+                        dividers = inRun.drop(1).map { DayBar.fraction(it.start, from, to) },
+                        onSeek = { f ->
+                            val t = from.plusMillis((Duration.between(from, to).toMillis() * f.toDouble()).toLong())
+                            // 목록 없이 바로 받은 조각이면 그 영상 안에서만 옮긴다
+                            if (!goTo(t)) seek = SeekRequest(RecordingPieces.offsetMs(playing, t), ++seekCount)
+                        },
                     )
+                    Text(if (playing in inRun) "막대를 누르면 그 시각으로 가요 · 10분씩 받아요 (${inRun.indexOf(playing) + 1}/${inRun.size})"
+                         else "녹화 목록을 받지 못해 이 10분만 보여 줘요",
+                        style = HawkType.tiny, color = c.faint, modifier = Modifier.padding(top = 8.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HawkButton("이전 10분", onClick = { pieces.getOrNull(index - 1)?.let { goTo(it.start) } }, enabled = index > 0,
+                        kind = ButtonKind.WHITE, icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft, modifier = Modifier.weight(1f))
+                    HawkButton("다음 10분", onClick = { pieces.getOrNull(index + 1)?.let { goTo(it.start) } }, enabled = index in 0 until pieces.lastIndex,
+                        kind = ButtonKind.WHITE, icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight, modifier = Modifier.weight(1f), iconEnd = true)
                 }
                 alerts.filter { Duration.between(it.at, at).abs() <= Duration.ofMinutes(2) }.minByOrNull { Duration.between(it.at, at).abs() }?.let { near ->
                     Note(Icons.Rounded.GppBad, c.danger, c.dangerTint,
                         text = "${localHm(near.at.toString())} 경보" + (AppGraph.alerts.case(near.caseId)?.let { " 손님 ${it.personId}" } ?: ""),
                         actionLabel = "사건 보기", onAction = { onOpenCase(near.caseId) })
                 }
+            } else if (wanted != null) {
+                VideoFrame { Veil(Icons.Rounded.HourglassTop, "녹화를 찾는 중", null) }
             } else {
                 // ---- 날짜 고르기 ----
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -204,6 +269,10 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
                         segments = DayBar.segments(spans, dayFrom, dayTo).map { it.start to it.end },
                         marks = marksIn(dayFrom, dayTo),
                         ticks = listOf("0시", "6시", "12시", "18시", "24시"),
+                        onSeek = { f ->
+                            val t = dayFrom.plusMillis((Duration.between(dayFrom, dayTo).toMillis() * f.toDouble()).toLong())
+                            if (!goTo(t)) message = "이날은 녹화가 없어요"
+                        },
                     )
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Legend(c.brand.copy(alpha = 0.45f), "녹화됨")
@@ -227,8 +296,11 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
                         }
                     }
                     HawkButton("이동", onClick = {
-                        RecordingNav.atLocalTime(day, timeText, zone)?.let { chunkStart = it; videoStart = null; position = 0 }
-                            ?: run { message = "시각은 14:30 처럼 입력해 주세요" }
+                        val t = RecordingNav.atLocalTime(day, timeText, zone)?.let(DayBar::parse)
+                        when {
+                            t == null -> message = "시각은 14:30 처럼 입력해 주세요"
+                            !goTo(t) -> message = "이날은 녹화가 없어요"
+                        }
                     }, kind = ButtonKind.BRAND, height = 56.dp)
                 }
                 message?.let { Text(it, style = HawkType.caption, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp)) }
@@ -240,7 +312,7 @@ fun RecordingsScreen(cameraId: String, startIso: String?, onBack: (() -> Unit)?,
                         spans.forEachIndexed { i, s ->
                             if (i > 0) RowDivider()
                             val n = DayBar.countIn(alertInstants, s)
-                            Row(Modifier.fillMaxWidth().clickable { chunkStart = s.start; videoStart = null; position = 0 }
+                            Row(Modifier.fillMaxWidth().clickable { DayBar.parse(s.start)?.let(::goTo) }
                                 .padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(spanTitle(s, zone), style = HawkType.body.copy(fontWeight = HawkType.label.fontWeight), color = c.text)
                                 if (n > 0) {
@@ -280,6 +352,8 @@ private fun NavBox(icon: androidx.compose.ui.graphics.vector.ImageVector, enable
         Icon(icon, null, tint = if (enabled) Hawk.colors.sub else Hawk.colors.fill2)
     }
 }
+
+private fun hm(t: Instant, zone: ZoneId): String = t.atZone(zone).format(hmFmt)
 
 private fun spanTitle(s: RecordingSpan, zone: ZoneId): String {
     val start = DayBar.parse(s.start) ?: return s.start

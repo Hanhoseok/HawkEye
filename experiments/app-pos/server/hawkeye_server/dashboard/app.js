@@ -148,7 +148,7 @@ async function openDetail(id) {
       ${d.reason ? `<div>사유: ${esc(d.reason)}</div>` : ""}
       ${d.identity_check != null ? `<div class="muted">신원 일치도 ${Number(d.identity_check).toFixed(2)} (낮으면 추적 번호가 다른 사람에게 옮겨 붙었을 수 있음)</div>` : ""}
       <textarea id="note" rows="2" placeholder="메모 (선택)"></textarea>
-      <div class="actions"><button class="paid" data-r="paid_confirmed">결제 확인 완료</button><button data-r="false_alarm">잘못된 알림</button></div>
+      <div class="actions"><button class="paid" data-r="theft_recorded">확인 및 기록</button><button data-r="paid_confirmed">정상 결제 처리</button><button data-r="false_alarm">잘못된 알림</button></div>
       <ul class="history">
         ${d.resolutions.map((r) => `<li>${time(r.at)} ${esc(resolutionLabel(r.resolution))}${r.note ? " — " + esc(r.note) : ""}</li>`).join("")}
         ${d.events.map((e) => `<li>${badge(e.level)} 영상 ${esc(e.timestamp ?? "-")} · 수신 ${time(e.received_at)}</li>`).join("")}

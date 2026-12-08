@@ -13,6 +13,7 @@ API 키는 명령줄에 쓰지 않고 환경변수 HAWKEYE_API_KEY 로만 받는
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -78,6 +79,10 @@ class AlertSink:
         self.publisher = publisher
         self.server = server
         self.camera_id = camera_id
+        self.unsent_path: Path | None = None
+        """끝날 때 못 보낸 경보를 남길 파일 (jsonl). live_run 이 출력 폴더로 정한다."""
+        self.unsent = 0
+        """close() 뒤: 못 보낸 경보 수 (제한 시간 초과 · 재시도 포기 · 서버 거절)."""
 
     @classmethod
     def create(cls, server: str | None, camera_id: str | None, client_path: str | Path,
@@ -93,17 +98,35 @@ class AlertSink:
     def run_id(self) -> str:
         return getattr(self.publisher, "run_id", "")
 
-    def send(self, event: RiskEvent, image: np.ndarray | None = None, scale: float = 1.0) -> None:
-        """대기열에 넣고 바로 돌아온다 (영상 처리를 멈추지 않는다)."""
-        self.publisher.publish(event.to_dict(), jpeg=snapshot_jpeg(image, event, scale) if image is not None else None)
+    def send(self, event: RiskEvent, image: np.ndarray | None = None, scale: float = 1.0,
+             kinds: Mapping[str, int] | None = None) -> None:
+        """대기열에 넣고 바로 돌아온다 (영상 처리를 멈추지 않는다).
+
+        kinds: 그 손님이 가진 물건의 종류별 개수 ({"cantata": 1}). 주면 경보에 `kinds` 로 실린다 (서버 EventIn.kinds).
+        결제는 종류별로 알 수 없어 서버의 items(가져감/결제) 칸에는 넣지 않는다."""
+        payload = event.to_dict()
+        if kinds:
+            payload["kinds"] = [{"name": str(name), "count": int(n)} for name, n in kinds.items() if n > 0]
+        self.publisher.publish(payload, jpeg=snapshot_jpeg(image, event, scale) if image is not None else None)
 
     def close(self) -> str:
-        """남은 경보를 모두 보내고 결과 요약을 돌려준다."""
-        self.publisher.close()
+        """남은 경보를 모두 보내고 결과 요약을 돌려준다. 못 보낸 경보가 있으면 요약에 '못 보냄 N건'을 적고 파일로 남긴다."""
+        unsent = self.publisher.close() or []
+        self.unsent = len(unsent)
         sent = getattr(self.publisher, "sent", 0)
         failed = getattr(self.publisher, "failed", 0)
         dropped = getattr(self.publisher, "dropped", 0)
         line = f"경보 전송       : {self.server} 로 {sent}건 보냄"
         if failed or dropped:
             line += f" (실패 {failed}건, 대기열 넘쳐 버림 {dropped}건)"
+        if unsent:
+            line += f" — 못 보냄 {len(unsent)}건"
+            if self.unsent_path is not None:
+                try:
+                    self.unsent_path.parent.mkdir(parents=True, exist_ok=True)
+                    self.unsent_path.write_text(
+                        "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in unsent), encoding="utf-8")
+                    line += f" (내용: {self.unsent_path})"
+                except OSError as e:
+                    line += f" (내용을 파일로 남기지 못함: {e})"
         return line
