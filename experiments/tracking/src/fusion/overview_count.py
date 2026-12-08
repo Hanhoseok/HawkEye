@@ -255,6 +255,8 @@ REACH = 1.5
 맞춰 정한 값이 아니다 — 0(손목을 안 쓰고 상자만) · 1 · 1.5 · 2.5 에서 3차 39편의 판정 점수는 같았다."""
 WRIST_CONF = 0.3
 WRISTS = (9, 10)
+ON_FIXED = 0.2
+"""든 것으로 읽힌 상자가 '놓인 자리'와 이만큼 겹치면 그 자리에 놓인 그것이다 (item_tracks.ON_PLACE 와 같은 값)."""
 
 
 def holder_of(item: list, people: list, reach: float = REACH) -> int | None:
@@ -288,6 +290,11 @@ class HolderTracker:
       - 전체 카메라 개수로 **그 종류가 줄어든 방문**에서만 묻고,
       - 방문 전에 이미 그 종류를 들고 있던 사람은 뺀다.
     여러 사람이 들었으면 **먼저 든 사람**이 꺼낸 사람이다 (나중에 든 사람은 건네받았다 — 3차 T09).
+
+    놓인 자리 (후속 102): 선반 밖에서 **곁에 사람이 없는데도 같은 자리에 보인** 상자는 손에 든 것이 아니다 — 매장에 놓인 것이다
+    (상품으로 잘못 읽힌 탁자 위 물건 · 유리 스티커, 계산대에 올려 둔 상품). 그 자리와 겹친 상자는 든 것으로 안 적고,
+    자리를 알기 전에 적은 것도 지운다 (언제 알았든 답이 같게). 좌표를 정해 두지 않는다 — 그 영상에서 본 것으로 안다.
+    5차 L1: 창가 탁자 위 물건이 내내 칸타타로 읽혔고, 그 앞에서 몸을 숙인 손님의 상자가 그 자리를 덮어 '칸타타를 든 사람'이 됐다.
     """
 
     def __init__(self, min_frames: int = HOLD_FRAMES, reach: float = REACH, score: float = SCORE, merge_iou: float = MERGE) -> None:
@@ -314,6 +321,59 @@ class HolderTracker:
         """fresh 로 알린 (신원, 종류) → 그때의 든 구간이 시작한 때."""
         self._dropped: dict[tuple[int, str], float] = {}
         """판정이 '안 셈'으로 버린 (신원, 종류) → 그 든 구간이 시작한 때 (drop). 그 구간은 다시 안 알리고, 끊겼다 다시 들면 알린다."""
+        self.spots: list[dict] = []
+        """선반 밖에서 곁에 사람 없이 보인 상자의 자리 — {"box": 상자, "n": 그렇게 본 장면 수, "ms": 마지막으로 그렇게 본 때}.
+        n 이 min_frames 가 되면 '놓인 자리'다 (fixed)."""
+        self._boxes: list[list] = []
+        self._unsure_boxes: list[list] = []
+        """samples · unsure 와 같은 순서 — 그 장면의 상품 상자 (놓인 자리를 알았을 때 거슬러 지우려고)."""
+
+    def fixed(self) -> list[list]:
+        """놓인 자리들 — 곁에 사람 없이 같은 자리에서 min_frames 장면 넘게 보인 상자."""
+        return [s["box"] for s in self.spots if s["n"] >= self.min_frames]
+
+    def on_fixed(self, item: list) -> bool:
+        """이 상자가 놓인 자리에 있나."""
+        return any(iou(item, box) >= ON_FIXED for box in self.fixed())
+
+    def _alone(self, ms: float, item: list) -> None:
+        """곁에 사람이 없는 상자를 봤다 — 그 자리를 센다. 놓인 자리가 되면 그 자리에서 적었던 '든 것'을 지운다."""
+        spot = next((s for s in self.spots if iou(item, s["box"]) >= SAME_PLACE), None)
+        if spot is None:
+            spot = {"box": list(item), "n": 0, "ms": None}
+            self.spots.append(spot)
+        if spot["ms"] == ms:
+            return   # 한 장면에 두 종류로 읽힌 같은 상자
+        spot["n"], spot["ms"] = spot["n"] + 1, ms
+        if spot["n"] == self.min_frames:
+            self._forget(spot["box"])
+
+    def _forget(self, box: list) -> None:
+        """이 자리에서 적은 '든 것'을 지운다 (자리를 알기 전에 적은 것)."""
+        keep = [i for i, b in enumerate(self._boxes) if iou(b, box) < ON_FIXED]
+        if len(keep) < len(self.samples):
+            self.samples = [self.samples[i] for i in keep]
+            self._boxes = [self._boxes[i] for i in keep]
+            self._rebuild()
+            self._fresh = [f for f in self._fresh
+                           if sum(1 for ms, pid, name in self.samples if pid == f[0] and name == f[1] and f[2] <= ms <= f[3]) >= self.min_frames]
+        keep = [i for i, b in enumerate(self._unsure_boxes) if iou(b, box) < ON_FIXED]
+        self.unsure = [self.unsure[i] for i in keep]
+        self._unsure_boxes = [self._unsure_boxes[i] for i in keep]
+
+    def _rebuild(self) -> None:
+        """samples 를 고친 뒤 — 최근 장면 · 든 구간의 시작을 다시 만든다."""
+        recent: dict[tuple[int, str], deque] = {}
+        for ms, pid, name in self.samples:
+            recent.setdefault((pid, name), deque(maxlen=self.min_frames)).append(ms)
+        self._recent = recent
+        run: dict[tuple[int, str], float] = {}
+        last: dict[tuple[int, str], float] = {}
+        for ms, pid, name in sorted(self.samples):
+            if (pid, name) not in last or ms - last[(pid, name)] > HOLD_WITHIN_MS:
+                run[(pid, name)] = ms
+            last[(pid, name)] = ms
+        self._run = run
 
     def update(self, ms: float, items: list, people: list, region) -> None:
         """전체 카메라 한 장면. people = [(신원, 사람 상자, 관절), …]. region = 선반 자리 (아직 없으면 아무것도 안 적는다)."""
@@ -325,11 +385,19 @@ class HolderTracker:
             if x1 <= cx <= x2 and y1 <= cy <= y2:
                 continue
             pid = holder_of(it, people, self.reach)
-            if pid is not None and self.confused is not None and self.confused(pid, ms):
+            if pid is None:
+                if not any(b[0] <= cx <= b[2] and b[1] <= cy <= b[3] for _, b, _ in people):
+                    self._alone(ms, it)   # 손목도 안 닿고 누구의 상자 안도 아니다 — 곁에 사람이 없다
+                continue
+            if self.on_fixed(it):
+                continue   # 놓인 자리의 상자 — 그 앞을 지나거나 가린 사람이 든 것이 아니다
+            if self.confused is not None and self.confused(pid, ms):
                 self.unsure.append((ms, pid, it[0]))
+                self._unsure_boxes.append(list(it))
                 continue
             if pid is not None:
                 self.samples.append((ms, pid, it[0]))
+                self._boxes.append(list(it))
                 recent = self._recent.setdefault((pid, it[0]), deque(maxlen=self.min_frames))
                 if not recent or ms - recent[-1] > HOLD_WITHIN_MS:
                     self._run[(pid, it[0])] = ms   # 새 든 구간
@@ -343,18 +411,8 @@ class HolderTracker:
         flip = {a: b, b: a}
         self.samples = [(ms, flip.get(pid, pid) if ms >= since_ms else pid, name) for ms, pid, name in self.samples]
         self.unsure = [(ms, flip.get(pid, pid) if ms >= since_ms else pid, name) for ms, pid, name in self.unsure]
-        recent: dict[tuple[int, str], deque] = {}
-        for ms, pid, name in self.samples:
-            recent.setdefault((pid, name), deque(maxlen=self.min_frames)).append(ms)
-        self._recent = recent
         self._fresh = [(flip.get(pid, pid) if first >= since_ms else pid, name, first, ms) for pid, name, first, ms in self._fresh]
-        run: dict[tuple[int, str], float] = {}
-        last: dict[tuple[int, str], float] = {}
-        for ms, pid, name in sorted(self.samples):
-            if (pid, name) not in last or ms - last[(pid, name)] > HOLD_WITHIN_MS:
-                run[(pid, name)] = ms
-            last[(pid, name)] = ms
-        self._run = run
+        self._rebuild()
 
     def mark_told(self, pid: int, name: str) -> None:
         """그 사람의 그 종류는 이미 '방금 든 것'으로 알렸다 — 다시 알리지 않는다 (번호를 바꿔 읽어 주인이 옮겨진 것)."""
