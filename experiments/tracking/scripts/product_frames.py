@@ -214,12 +214,12 @@ def people_by_frame(pair: str, camera: str) -> dict[int, int] | None:
 
 
 def frame_times(pair: str, camera: str, video: Path) -> list[float]:
-    import shoot3_eval
+    import clip_inputs
 
     cache = RECORDS / pair / f"times_{camera}.json"
     if not cache.exists():
         cache = OUT / "times" / f"{pair}_{camera}.json"
-    return shoot3_eval.cached_times(video, cache)
+    return clip_inputs.cached_times(video, cache)
 
 
 def image_name(pair: str, camera: str, frame: int) -> str:

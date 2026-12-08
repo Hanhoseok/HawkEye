@@ -13,7 +13,7 @@
 
     판정 규칙 값          src/core/profile.py
     회차별 경로 · 자리 값   scripts/shoots.py
-    영상별 구역 · 장면 시각  scripts/pair_setup.py (3차부터)
+    영상별 구역 · 장면 시각  scripts/clip_inputs.py (3차부터)
 
 회차 (--shoot, 기본 2) 는 모듈 값 SHOOT · OUT · ZONES · LABELS 에 든다 — set_profile 로 바꾼다. 한 번에 한 회차만 돈다.
 
@@ -96,9 +96,11 @@ def set_profile(shoot: int) -> None:
     SHOOT = shoot
     _PAIR_ZONES.clear()
     OUT, ZONES, LABELS, JUDGE_FILE = shoots.records(shoot), shoots.zones(shoot), shoots.labels(shoot), shoots.judge_file(shoot)
-    if per_clip():
-        import shoot3_eval
-        shoot3_eval.set_shoot(shoot)   # 카메라 맞추기 표(register.csv)도 그 회차 것으로
+
+
+def register_file() -> Path:
+    """그 회차의 카메라 맞추기 표 (영상마다 카메라가 움직인 만큼 — scripts/sync_floor.py register)."""
+    return shoots.get(SHOOT).sync_out / "register.csv"
 
 
 BASE_PAIR = "_base"
@@ -135,9 +137,9 @@ def zones_dir(pair: str) -> Path:
     if not per_clip():
         return ZONES
     if pair not in _PAIR_ZONES:
-        import shoot3_eval
-        _PAIR_ZONES[pair] = shoot3_eval.make_pair_zones(pair, OUT / "zones", ZONES,
-                                                        hs=_live_h() if pair == BASE_PAIR else None)
+        import clip_inputs
+        _PAIR_ZONES[pair] = clip_inputs.make_pair_zones(pair, OUT / "zones", ZONES,
+                                                        hs=_live_h() if pair == BASE_PAIR else None, register=register_file())
     return _PAIR_ZONES[pair]
 
 
@@ -145,10 +147,10 @@ def detail_point_for(pair: str):
     """3차: 선반 카메라 사람 위치를 area_setting 좌표로 (band_map 입력). 2차: None (상자 가운데 x 그대로)."""
     if not per_clip():
         return None
-    import shoot3_eval
+    import clip_inputs
     if pair == BASE_PAIR:
-        return shoot3_eval.detail_point(LIVE_POINT_H0 if LIVE_POINT_H0 is not None else _live_h()[1])
-    return shoot3_eval.detail_point(shoot3_eval.homographies("angle0")[pair])
+        return clip_inputs.detail_point(LIVE_POINT_H0 if LIVE_POINT_H0 is not None else _live_h()[1])
+    return clip_inputs.detail_point(clip_inputs.homographies("angle0", register_file())[pair])
 
 
 def kind(pair: str) -> str:
@@ -474,10 +476,10 @@ class PairLog:
         self.times: dict[str, list[float] | None] = {"angle0": None, "angle1": None}
         """3차부터: 카메라별 실제 장면 시각(ms). 2차: None (번호 ÷ fps)."""
         if per_clip():
-            import shoot3_eval
+            import clip_inputs
             video, ref = sync_pair.pair_files(pair, SHOOT)
             for cam, path in (("angle0", video), ("angle1", ref)):
-                self.times[cam] = shoot3_eval.cached_times(path, d / f"times_{cam}.json", self.meta[cam]["frames"])
+                self.times[cam] = clip_inputs.cached_times(path, d / f"times_{cam}.json", self.meta[cam]["frames"])
         self.app: dict[tuple[str, int], list[tuple[float, np.ndarray]]] = {}
         for r in self._jsonl(d / "appearance.jsonl"):
             self.app.setdefault((r["camera"], r["person_id"]), []).append((r["ms"], np.asarray(r["vec"])))
@@ -571,10 +573,10 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     sensors = []
     if sensor and per_clip():
         # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). 센서 로그가 있는 회차만 — 4 · 5차 (후속 84 · 89)
-        import shoot3_eval
+        import clip_inputs
         if not shoots.get(SHOOT).sensor:
             raise ValueError(shoots.NO_SENSOR.format(shoot=SHOOT))
-        sensors = shoot3_eval.load_sensor(LABELS / "sensor" / f"{pair}.csv", offset_ms, lanes)
+        sensors = clip_inputs.load_sensor(LABELS / "sensor" / f"{pair}.csv", offset_ms, lanes)
     elif sensor:
         path = LABELS / "fake_sensor" / f"{pair}.csv"
         if path.exists():
@@ -677,8 +679,8 @@ def overview_products(pair: str, camera: str = "angle1") -> dict[int, list]:
 
 def load_band_map() -> tuple[float, float]:
     if per_clip():
-        import shoot3_eval
-        a, b = shoot3_eval.load_band_map(ZONES / "band_map.yaml")
+        import clip_inputs
+        a, b = clip_inputs.load_band_map(ZONES / "band_map.yaml")
         return float(a), float(b)
     raw = yaml.safe_load((ZONES / "angle0.yaml").read_text(encoding="utf-8"))
     a, b = raw.get("band_map") or (1.0, 0.0)
@@ -857,8 +859,8 @@ def calibrate(pattern: str = "N*") -> None:
     corr = np.corrcoef(xs, ys)[0, 1]
     print(f"띠 축 변환: band = {a:.3f}·x + {b:.3f}  (표본 {len(xs)}, 중앙 오차 {np.median(resid):.3f}, 상관 {corr:.2f})")
     if per_clip():
-        import shoot3_eval
-        shoot3_eval.save_band_map(a, b, f"dual_eval.py --shoot {SHOOT} calibrate ({pattern}): 표본 {len(xs)}, 중앙 오차 "
+        import clip_inputs
+        clip_inputs.save_band_map(a, b, f"dual_eval.py --shoot {SHOOT} calibrate ({pattern}): 표본 {len(xs)}, 중앙 오차 "
                                         f"{np.median(resid):.3f}, 상관 {corr:.2f}. 입력 x = area_setting 좌표로 옮긴 선반 카메라 사람 위치",
                                   ZONES / "band_map.yaml")
         _PAIR_ZONES.clear()   # 영상별 구역 파일에 새 band_map 이 들어가게 다음에 다시 만든다

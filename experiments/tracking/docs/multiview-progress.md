@@ -1138,8 +1138,8 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
 
 - `zones/store01_shoot3/angle0.yaml`: `shelf`(센서 레인 받침 전체), `L1` 칸타타 · `L2` 동과루 · `L3` 애플사이다 (받침 오른쪽부터, 센서 레인 이름 그대로). 받침 왼쪽 두 칸은 비어 구역 없음.
 - **area_setting 장면 기준으로 한 번 그리고 영상마다 옮긴다.** 카메라가 영상 사이에 움직여 T 영상은 레인 자리에서 약 27px(레인 하나 폭) 밀림 —
-  고정 좌표면 T 영상에서 레인이 하나씩 어긋난다. `scripts/shoot3_zones.py` 가 `outputs/sync_floor/register.csv`(영상→area_setting 호모그래피)의 역으로 옮김.
-- 확인: `shoot3_zones.py check` (39편 첫 장면 — 캔·병이 제 칸), `check --at take` (정답 74곳 — 꺼낸 레인 굵게). 사람(hoseok)이 보고 확정.
+  고정 좌표면 T 영상에서 레인이 하나씩 어긋난다. `scripts/lane_zones.py` 가 `outputs/sync_floor/register.csv`(영상→area_setting 호모그래피)의 역으로 옮김.
+- 확인: `lane_zones.py check` (39편 첫 장면 — 캔·병이 제 칸), `check --at take` (정답 74곳 — 꺼낸 레인 굵게). 사람(hoseok)이 보고 확정.
 - **판정 방법에 주는 뜻**
   - 정답 시각 장면의 약 1/3 은 사람 몸이 받침 전체를 가림 (C01·C03·C05·C06·C10·C13·C16·C18·C19·C20·C21·T02·T03 등 — 카메라가 사람 등 뒤).
     손목-레인 접촉만으로는 놓친다 → 사람이 비킨 뒤 레인 그림 비교(칸 그림 비교)를 함께.
@@ -1173,7 +1173,7 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
 
 - 정답표 `labels/store01_shoot3/truth.csv`: T 9편 HIGH_RISK, N 12·C 18편 CLEAR (사용자: "C 도 전부 정상"). 인원은 2차 같은 짝, C16(2차에 없음)은 1명 추정.
   2차 C2 는 미결제 이탈(HIGH_RISK)이었는데 3차 C02 는 사용자 말대로 CLEAR — 영상 확인 필요.
-- `dual_eval.py --shoot 3`: 경로 프로필, 영상별 구역 파일(`scripts/shoot3_eval.py` — register 호모그래피로 보정점·선반 상자·레인을 그 영상 화면에),
+- `dual_eval.py --shoot 3`: 경로 프로필, 영상별 구역 파일(`scripts/clip_inputs.py` — register 호모그래피로 보정점·선반 상자·레인을 그 영상 화면에),
   실제 장면 시각(3차 angle1 장면 빠짐 — judge·calibrate·TimeAxis), 선반 카메라 사람 위치를 area_setting 좌표로 옮겨 band_map 입력.
   VideoSource(run)는 안 바꿈 — 3차 angle1 첫 장면 시각이 정상이라 이미 실제 시각으로 기록됨. **2차 judge 38쌍 결과 JSON 전·후 완전히 같음** (31/38).
   기록 장면 수(OpenCV 어림)가 실제보다 1~2장 많으면 마지막 간격으로 늘려 맞춤 (N11 751 vs 750).
@@ -1191,7 +1191,7 @@ T01 blind 화면 그림(센서 글자 없음). 새 테스트 11개(후보 읽기
 
 ## 후속 22 — 3차 판정: 센서 전부 vs 영상만 비교 (2026-11-12)
 
-- 3차 실제 센서를 판정 입력으로 (`dual_eval.py --shoot 3 judge --sensor [--sensor-lanes L1,L2]`, `shoot3_eval.load_sensor`):
+- 3차 실제 센서를 판정 입력으로 (`dual_eval.py --shoot 3 judge --sensor [--sensor-lanes L1,L2]`, `clip_inputs.load_sensor`):
   angle0 시각 + 시차 = 공통 시각, 영상 안(in_video=1) REMOVE·ADD 만 (영상 끝 뒤 채워 넣기 ADD 가 마지막 손님에게 붙지 않게), 기록 하나 = 1개.
   판정 값·구역은 영상만 판정과 같음 (후속 21, 출구 규칙도 그대로).
 
@@ -1564,7 +1564,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
   **고친 것**: 전에는 `dual_eval.py --shoot 3` 도 2차의 적용 값 파일을 읽게 돼 있었다 — 2차에서 값을 적용했다면 3차 판정까지 조용히 바뀌었을 것이다(적용한 적이 없어 실제로 일어나지는 않음).
 - **정답 적기·시차가 회차별.** 3차 정답은 `labels/store01_shoot3/events/<짝>.json`, 결제·시차는 팀원이 만든 `labels/store01_shoot3/payments.csv`·`sync.csv`.
   시차를 도구에서 다시 맞추면 덮어쓴 값과 맞춘 사람이 메모 칸에 남는다 (팀원이 사람 손으로 맞춘 값이라 흔적 없이 덮어쓰지 않게).
-- **동시 실행.** 3차 도구가 영상별 구역 파일을 돌 때마다 새로 써서 두 개를 함께 돌리면 멈췄다(후속 39 한계). 내용이 바뀔 때만 쓰게 했다 (`shoot3_eval._write_if_changed`).
+- **동시 실행.** 3차 도구가 영상별 구역 파일을 돌 때마다 새로 써서 두 개를 함께 돌리면 멈췄다(후속 39 한계). 내용이 바뀔 때만 쓰게 했다 (`clip_inputs._write_if_changed`).
   도구 안에서는 판정 코드가 한 번에 한 회차만 돌게 잠금 하나를 함께 쓴다 (`dual_eval` 이 회차를 모듈 값으로 들고 있어서).
 
 ### 확인
@@ -1993,7 +1993,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 
 ### 번호를 옮김 (2026-11-14)
 - 팀원의 미병합 브랜치(`feature/tracking-sensor-lane-match`)가 후속 37·38 을 쓰고 있어, 사용자 결정으로 팀원 것을 앞에 두고 내 후속 37~44 를 39~46 으로 옮겼다(문서 · 코드 주석 20개 파일 135줄, 맨 위 '번호 주의').
-- 미리 합쳐 보니(`git merge-tree`) 코드 6개 파일이 충돌한다: `scripts/dual_eval.py` · `scripts/shoot3_eval.py` · `src/fusion/judge.py` · `src/multicam.py` · `src/zones/floor.py` · `tests/test_fusion.py`.
+- 미리 합쳐 보니(`git merge-tree`) 코드 6개 파일이 충돌한다: `scripts/dual_eval.py` · `scripts/clip_inputs.py` · `src/fusion/judge.py` · `src/multicam.py` · `src/zones/floor.py` · `tests/test_fusion.py`.
   팀원 브랜치가 main 에 들어온 뒤 main 을 병합하며 푼다 — 그 브랜치는 아직 바뀔 수 있어 지금은 합치지 않았다.
 - 놓친 것: 후속 번호를 정하기 전에 `origin/main` 만 봤다. 팀원이 main 에 올리기 전의 브랜치도 번호를 쓴다 — 다음부터는 원격 브랜치 전체(`git branch -r`)의 마지막 후속 번호를 본다.
 
@@ -2390,7 +2390,7 @@ BoT-SORT 추적 34~43ms(외형 비교 포함), 신원 5~7ms, 선반 물건 탐�
 
 ### 남긴 것
 - 코드: `scripts/dual_eval.py`, `scripts/regress.py`(설명), `workbench/data.py` · `server.py`, `baselines/shoot3_{v,s,p,ps}.json`.
-- 테스트: `tests/test_shoot3_eval.py` 3개 더함, `tests/test_workbench_shoots.py` 고침. 전체 544개 통과.
+- 테스트: `tests/test_clip_inputs.py` 3개 더함, `tests/test_workbench_shoots.py` 고침. 전체 544개 통과.
 - 커밋 안 한 것: `outputs/` 아래 기록 · 저장분 · 보기 데이터.
 
 ## 후속 57 — 분석 도구의 보기를 회차마다 최신 2개로 줄임 (2026-11-20)
@@ -4542,7 +4542,7 @@ N06 선반 7.11 · N08-1 선반 5.55 · N10-2 선반 5.95. 모두 **든 물건�
 
 - `labels/store01_shoot3/sensor/` · `sensor_index.csv` · `sensor_check.csv`: 팀원이 만든 라벨 기록이라 안 지웠다. 판정 · 점수 · 회귀 검사 · 분석 도구는 이제 안 읽는다.
 - `scripts/labeling/label_takes.py --compare` · `scripts/diagnose/eval_lanes3.py`: 3차 센서 기록을 정답과 견주는 라벨 도구. 팀원 도구라 안 건드렸다.
-- `scripts/shoot3_eval.load_sensor`: 이름에 3차가 있지만 4차 센서 로그를 읽는 함수라 그대로 쓴다.
+- `scripts/clip_inputs.load_sensor`: 이름에 3차가 있지만 4차 센서 로그를 읽는 함수라 그대로 쓴다.
 - 2차 `judge --sensor`: 실제 센서가 아니라 만든 가짜 센서 기록(`scripts/fake_sensor.py`)이다. 이번 일과 무관해 그대로 뒀다.
 
 ### 약점
@@ -5251,7 +5251,7 @@ python scripts/live_run.py \
 | 맞추기 | `sync_floor.register_frames` (배경 SIFT + RANSAC) | 영상 픽셀 → 기준 화면 픽셀 |
 | 실패 기준 | `sync_floor.MIN_INLIERS` | 일치점 100 미만 |
 | 움직임 알림 | `sync_floor.DRIFT_WARN_PX` | 시작 때 자리에서 5px 넘게 |
-| 구역 옮기기 | `shoot3_eval.make_pair_zones(hs=…)` | 채점과 같은 함수에 맞춘 값을 직접 준다 |
+| 구역 옮기기 | `clip_inputs.make_pair_zones(hs=…)` | 채점과 같은 함수에 맞춘 값을 직접 준다 |
 
 - `live_run.py` 의 흐름: ① 두 카메라의 첫 장면을 기준 화면에 맞춘다 (모델을 올리기 전) → ② 못 맞추면 멈춘다 → ③ 맞춘 만큼 구역을 옮겨 판정을 시작한다 → ④ 도는 중에는 60초마다(`--align-every`) 한 장면을 다시 맞춰 시작 때보다 움직였으면 알린다.
 - `--no-align`: 맞추지 않는다 (그린 자리 그대로). `--reference <폴더>`: 기준 화면 폴더.
@@ -5284,7 +5284,7 @@ python scripts/live_run.py \
 1. **돌아간 것만 되돌린다.** 호모그래피는 카메라가 제자리에서 돌아간 것을 되돌린다. 카메라를 다른 자리로 옮긴 것(시점이 바뀜)은 못 되돌린다 — 일치점 수는 넘어도 구역이 어긋날 수 있다. '여기까지는 괜찮다'는 선이 없다. 확인된 범위는 4차 녹화본의 것뿐이다: 진열대 카메라 54.5px, 매장 카메라 2.5px 까지.
 2. **실제 폰 스트림으로는 안 해 봤다.** 서버에 닿는 영상은 다시 인코딩된 것이고, 조명 · 진열이 11-19 와 다를 수 있다. 기준 화면이 그 날의 매장이라 가구 · 상품이 바뀌면 일치점이 준다.
 3. 도는 중에 움직이면 알리기만 한다. 구역은 다시 옮기지 않는다 — 다시 시작해야 한다.
-4. 맞춘 구역이 맞는지 눈으로 보는 그림이 없다 (`shoot3_zones.py check` 는 녹화본용). 시작할 때 첫 장면에 구역을 겹친 그림 한 장을 남기면 현장에서 바로 볼 수 있다 — 안 만들었다.
+4. 맞춘 구역이 맞는지 눈으로 보는 그림이 없다 (`lane_zones.py check` 는 녹화본용). 시작할 때 첫 장면에 구역을 겹친 그림 한 장을 남기면 현장에서 바로 볼 수 있다 — 안 만들었다.
 5. 맞추지 않았을 때 판정이 얼마나 틀리는지는 안 쟀다 (S1 한 편은 판정이 같았다).
 6. 첫 장면에 사람이 크게 가리면 못 맞출 수 있다 (4차 42편은 모두 됐다 — 일치점 가장 적은 것 1315).
 
@@ -5484,7 +5484,7 @@ python scripts/live_run.py --setup latest --camera angle1=… --camera angle0=�
 - `live_run.py` 는 시작할 때 첫 장면에 구역을 겹친 그림을 `outputs/<--out>/start_angle1.jpg` · `start_angle0.jpg` 로 남긴다 (후속 88 약점 4).
 - `live_run.py --shoot` 가 등록된 회차를 모두 받는다 (3 · 4 · 5). `--sensor-lanes` 기본값은 그 회차의 믿는 레인이다 (4차 L1·L2, 5차 L1~L3 — 전에는 늘 L1,L2).
 - 선반 카메라의 사람 위치(`detail_point`)는 회차의 기준 화면 좌표로 읽는다 (band_map 이 그 좌표). 그날의 기준을 쓰면 두 단계(영상 → 그날 기준 → 회차 기준)를 거친다 (`dual_eval.set_live_alignment(…, point_h0)`).
-- 선반 상자는 네 모서리(`quad`)를 함께 남긴다. 처음에는 옮긴 상자를 한 번 더 옮겨, 기운 사각형을 두 번 반듯한 상자로 감싸 상자가 6px 커졌다 (4차 N03, S1 에서 잡은 기준) → `shoot3_eval.pair_detail` 이 `quad` 가 있으면 그 모서리를 옮긴다. 채점은 `quad` 가 없어 그대로다.
+- 선반 상자는 네 모서리(`quad`)를 함께 남긴다. 처음에는 옮긴 상자를 한 번 더 옮겨, 기운 사각형을 두 번 반듯한 상자로 감싸 상자가 6px 커졌다 (4차 N03, S1 에서 잡은 기준) → `clip_inputs.pair_detail` 이 `quad` 가 있으면 그 모서리를 옮긴다. 채점은 `quad` 가 없어 그대로다.
 
 ### 확인 (이 노트북, 3 · 4차 녹화본)
 
@@ -6257,7 +6257,7 @@ C20 (16:58:01) 에서 L1 이 1 → 0 ('현재 0개') 이 됐고 그 뒤 채워 �
 | # | 무엇 | 전 | 지금 | 코드 |
 |---|---|---|---|---|
 | 1 | 센서가 센 방문의 종류 (D-44) | 선반 지도가 본 종류만 — 못 보면 빈칸, 장부에는 '종류 모름' | 센서 레인의 종류는 센서 기록대로, 그 밖의 종류는 카메라가 본 대로. 센서만의 방문도 그 레인의 종류를 적는다 | `shelf_events.py` `detail_visit` · `sensor_only` |
-| 2 | 센서 기록 이어 읽기 | 적힌 개수 변화 그대로 | 기록의 앞 개수가 그 레인 앞 기록의 뒤 개수와 다르면 '뒤 개수 − 앞 기록의 뒤 개수'. 방향이 뒤집히거나 0 이면 적힌 그대로. 녹화본 · 실시간 같은 규칙 | `shoot3_eval.py` `load_sensor`, `live_feeds.py` `sensor_event` |
+| 2 | 센서 기록 이어 읽기 | 적힌 개수 변화 그대로 | 기록의 앞 개수가 그 레인 앞 기록의 뒤 개수와 다르면 '뒤 개수 − 앞 기록의 뒤 개수'. 방향이 뒤집히거나 0 이면 적힌 그대로. 녹화본 · 실시간 같은 규칙 | `clip_inputs.py` `load_sensor`, `live_feeds.py` `sensor_event` |
 | 3 | 레인 종류 확인 | 없음 | 아래 규칙 | `judge.py` `_lane_check` · `_sensor_only` |
 
 1 은 개수를 정하는 표와 같은 표다 (후속 95 덧붙임 3): 센서 레인의 종류는 센서, 센서 기록이 없는 방문 · 센서가 없는 종류는 카메라.
@@ -6337,7 +6337,7 @@ C20 (16:58:01) 에서 L1 이 1 → 0 ('현재 0개') 이 됐고 그 뒤 채워 �
 ### 바꾼 파일
 
 - `src/fusion/shelf_events.py` (방문의 종류), `src/fusion/judge.py` (`_lane_check` · `_sensor_only` · `lane_alerts`), `src/risk/customers.py` (`ShelfVisit.lane_mismatch` · `Customer.lane_mismatches`), `src/risk/engine.py` (확인 필요), `src/core/config.py` (`lane_kind_check`), `src/inputs/live_feeds.py` (이어 읽기)
-- `scripts/shoot3_eval.py` (이어 읽기), `scripts/dual_eval.py` (켬), `scripts/review_export.py` (`lane_alerts`)
+- `scripts/clip_inputs.py` (이어 읽기), `scripts/dual_eval.py` (켬), `scripts/review_export.py` (`lane_alerts`)
 - `workbench/analyze.py` (레인 알림 줄), `workbench/data.py` (VERSION 31), `workbench/README.md`
 - `tests/test_lane_kind.py` (새로)
 
@@ -7526,7 +7526,7 @@ L1 에서 난 일은 2 다 — 손님 3 의 칸타타가 손님 1 로 옮겨졌�
 |---|---|---|
 | 한 카메라 흐름 (`run_tracking.py` · `src/pipeline.py` · `src/viz/` · `src/sinks/video_writer.py`) 옮기기 | 팀원 폴더 `experiments/app-pos` 가 `run_tracking.py` 를 경로로 부른다 | 팀원과 정한 뒤 |
 | 실시간 · 세팅 도구 (`live_run.py` · `live_setup_serve.py` 등) 옮기기 | `app-pos` 배포와 문서가 경로로 부른다. 판정 · 분석 도구가 불러 쓰는 18개도 맨 위에 둠 | — |
-| 이름 바꾸기 (`shoot3_eval.py` · `eval_lanes3.py` · `store01_dual`) | 회차 설정을 옮길 때 함께 해야 두 번 안 고친다 | 2단계 |
+| 이름 바꾸기 (`clip_inputs.py` · `eval_lanes3.py` · `store01_dual`) | 회차 설정을 옮길 때 함께 해야 두 번 안 고친다 | 2단계 |
 | `set_shoot` 5곳 · `load_labels` 4곳 합치기 | 회차 설정이 `dual_eval.py` 전역에 있어서 생긴 중복 — 설정을 옮기면 같이 풀린다 | 2단계 |
 | `product_model_check.py` 의 겹침 셈 · `review_swapcheck.overlap` | 앞 것은 혼자 도는 점검 도구, 뒤 것은 돌려주는 값이 다르다 (둘을 묶어 줌) | — |
 | 꺼 둔 실험 스위치 4개 지우기 | 아래 | 사용자 결정 |
@@ -7559,7 +7559,7 @@ L1 에서 난 일은 2 다 — 손님 3 의 칸타타가 손님 1 로 옮겨졌�
 ### 약점 (한계 G-14)
 
 - 1단계는 폴더와 중복만 치웠다. 처음 보는 사람이 가장 헤맬 곳은 그대로다: 최종 설정이 `scripts/dual_eval.py` 안에 있고, 설정이 195개이고, `DualJudge` 가 1374줄이고, 주석이 고친 이력으로 차 있다.
-- `scripts/` 맨 위에 아직 20개가 있다. `shoot3_eval.py` 는 이름과 달리 3 · 4 · 5차를 모두 돌린다.
+- `scripts/` 맨 위에 아직 20개가 있다. `clip_inputs.py` 는 이름과 달리 3 · 4 · 5차를 모두 돌린다.
 - 인자 없이 돌리면 저장소 파일을 다시 쓰는 도구가 있다 (`fake_sensor.py` · `diagnose/log_balance.py`). 도움말을 보려다 파일이 바뀐다.
 - README 의 '현재 상태' 는 11-10 것이고 5차가 없다.
 

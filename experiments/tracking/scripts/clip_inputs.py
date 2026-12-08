@@ -1,7 +1,9 @@
-"""3차 · 4차 촬영을 카메라 2대 판정(dual_eval.py --shoot 3|4)에 붙이는 도움 함수. 회차는 set_shoot 으로 바꾼다 (기본 3).
+"""영상(짝)마다 준비하는 판정 입력 — 3차부터의 방식 (shoots.per_clip): 구역 · 장면 시각 · 센서 로그.
 
-- 영상별 구역 파일: 기본 구역(zones/store01_shoot3/floor.yaml·angle0.yaml, area_setting 장면 기준)을
-  outputs/sync_floor/register.csv 의 영상→area_setting 호모그래피 역으로 그 영상 화면에 옮긴다.
+어느 회차인지는 이 파일이 모른다 — 부르는 쪽 (scripts/dual_eval.py) 이 그 회차의 경로 (scripts/shoots.py) 를 넘긴다.
+
+- 영상별 구역 파일: 기본 구역 (zones/<회차>/floor.yaml · angle0.yaml, area_setting 장면 기준) 을
+  카메라 맞추기 표 (outputs/sync_floor*/register.csv) 의 영상→area_setting 호모그래피 역으로 그 영상 화면에 옮긴다.
   바닥 cm 구역은 그대로 두고 화면 좌표(보정점·사람 아님 영역·선반 상자·레인)만 옮긴다. band_map 은 band_map.yaml 에서 합친다.
 - 선반 카메라 사람 위치(band_map 입력): 상자 아래 가운데를 area_setting 좌표로 옮긴 뒤 화면 폭으로 나눈다 — 카메라가 영상마다
   움직여도 같은 자리면 같은 값 (2차는 상자 가운데 x 그대로).
@@ -16,27 +18,14 @@ import cv2
 import numpy as np
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
-BASE = ROOT / "zones" / "store01_shoot3"
-BAND_MAP = BASE / "band_map.yaml"
 SIZE = {"angle0": (1920, 1080), "angle1": (1920, 1080)}
 
 
-def set_shoot(number: int) -> None:
-    """촬영 회차를 바꾼다 (3차부터) — 기본 구역 폴더와 카메라 맞추기 표."""
-    global BASE, BAND_MAP
-    import shoot3_zones as Z
-    import shoots
+def homographies(camera: str, register: Path) -> dict[str, np.ndarray]:
+    """카메라 맞추기 표 (register.csv, scripts/sync_floor.py register) → 짝 이름: 영상 픽셀 → area_setting 픽셀."""
+    import lane_zones
 
-    BASE = shoots.get(number).zones
-    BAND_MAP = BASE / "band_map.yaml"
-    Z.set_shoot(number)
-
-
-def homographies(camera: str) -> dict[str, np.ndarray]:
-    import shoot3_zones as Z
-
-    return Z.load_homographies(camera=camera)
+    return lane_zones.load_homographies(register, camera)
 
 
 def _to_clip(points_norm, h_clip_to_ref: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -57,16 +46,15 @@ def _rect_points(box) -> list[list[float]]:
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
 
 
-def load_band_map(path: Path | None = None) -> list[float]:
-    path = path or BAND_MAP
+def load_band_map(path: Path) -> list[float]:
     if not path.exists():
         return [1.0, 0.0]
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return [float(v) for v in raw.get("band_map", [1.0, 0.0])]
 
 
-def save_band_map(a: float, b: float, note: str, path: Path | None = None) -> None:
-    (path or BAND_MAP).write_text(yaml.safe_dump({"band_map": [round(float(a), 4), round(float(b), 4)], "note": note}, allow_unicode=True,
+def save_band_map(a: float, b: float, note: str, path: Path) -> None:
+    path.write_text(yaml.safe_dump({"band_map": [round(float(a), 4), round(float(b), 4)], "note": note}, allow_unicode=True,
                                    sort_keys=False), encoding="utf-8")
 
 
@@ -102,12 +90,13 @@ def pair_detail(base: dict, h0: np.ndarray, band_map: list[float], floor0: dict 
     return out
 
 
-def make_pair_zones(pair: str, out_root: Path, base_dir: Path | None = None, hs: tuple | None = None) -> Path:
-    """outputs/.../zones/<짝>/{floor,angle0}.yaml 을 기본 파일에서 늘 새로 만든다 (band_map 최신 반영). 호모그래피 없으면 KeyError.
-    hs = (전체 카메라, 선반 카메라) 호모그래피를 직접 준다 (영상 픽셀 → 기준 화면 픽셀) — 실시간 카메라는 맞추기 표(register.csv)에
-    없으므로 실행을 시작할 때 맞춘 값을 준다 (scripts/live_align.py, 후속 88). 단위 행렬이면 구역을 그린 자리 그대로."""
-    base_dir = base_dir or BASE
-    h1, h0 = hs if hs is not None else (homographies("angle1")[pair], homographies("angle0")[pair])
+def make_pair_zones(pair: str, out_root: Path, base_dir: Path, hs: tuple | None = None, register: Path | None = None) -> Path:
+    """outputs/.../zones/<짝>/{floor,angle0}.yaml 을 기본 구역 (base_dir) 에서 늘 새로 만든다 (band_map 최신 반영).
+    영상의 카메라 자리는 둘 중 하나로 준다:
+    - register = 카메라 맞추기 표 — 그 짝의 줄을 읽는다. 줄이 없으면 KeyError.
+    - hs = (전체 카메라, 선반 카메라) 호모그래피를 직접 (영상 픽셀 → 기준 화면 픽셀) — 실시간 카메라는 맞추기 표에 없으므로
+      실행을 시작할 때 맞춘 값을 준다 (scripts/live_align.py, 후속 88). 단위 행렬이면 구역을 그린 자리 그대로."""
+    h1, h0 = hs if hs is not None else (homographies("angle1", register)[pair], homographies("angle0", register)[pair])
     floor = yaml.safe_load((base_dir / "floor.yaml").read_text(encoding="utf-8"))
     detail = yaml.safe_load((base_dir / "angle0.yaml").read_text(encoding="utf-8"))
     floor0_path = base_dir / "floor_angle0.yaml"
@@ -172,7 +161,7 @@ MAX_COUNT_GAP = 2
 
 
 def load_sensor(path: Path, offset_ms: float, lanes: tuple[str, ...] | None = None):
-    """3차 실제 센서 기록(labels/store01_shoot3/sensor/<짝>.csv, angle0 시각) → 판정 입력(SensorEvent, 공통 = angle1 시각).
+    """실제 센서 로그 (labels/<회차>/sensor/<짝>.csv, angle0 시각) → 판정 입력 (SensorEvent, 공통 = angle1 시각).
 
     - 영상 안(in_video=1) 기록만 — 영상 끝 뒤의 채워 넣기(ADD)가 마지막 손님에게 '놓음'으로 붙지 않게.
     - REMOVE·ADD 만 (RESYNC 는 개수 변화 0).

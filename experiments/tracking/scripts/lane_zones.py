@@ -4,9 +4,9 @@
 zones/store01_shoot3/angle0.yaml 은 area_setting 장면 좌표로 적고, sync_floor.py register 가 만든
 영상→area_setting 호모그래피(outputs/sync_floor/register.csv)의 역으로 영상 좌표에 옮긴다.
 
-    python scripts/shoot3_zones.py check            # 39편 첫 장면에 레인 구역을 겹친 확인 그림 한 장
-    python scripts/shoot3_zones.py check --at take  # 정답(takes.csv) 시각 장면에 — 손이 그 레인에 있는지
-    python scripts/shoot3_zones.py --shoot 4 check  # 4차 (zones/store01_shoot4, outputs/sync_floor_shoot4/register.csv)
+    python scripts/lane_zones.py check            # 39편 첫 장면에 레인 구역을 겹친 확인 그림 한 장
+    python scripts/lane_zones.py check --at take  # 정답(takes.csv) 시각 장면에 — 손이 그 레인에 있는지
+    python scripts/lane_zones.py --shoot 4 check  # 4차 (zones/store01_shoot4, outputs/sync_floor_shoot4/register.csv)
 """
 from __future__ import annotations
 

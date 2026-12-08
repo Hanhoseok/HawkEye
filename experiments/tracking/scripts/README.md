@@ -12,7 +12,7 @@
 | 판정 | `dual_eval.py` | 카메라 2대 녹화본 판정 · 채점. 회차별 설정(`set_profile` · `dual_config`)도 여기 있다 |
 | | `regress.py` | 회귀 검사 — 모든 회차 · 모든 판정 방식을 돌려 `baselines/` 와 견준다 |
 | | `shoots.py` | 회차별 경로 · 값 (3차부터) |
-| | `shoot3_eval.py` · `shoot3_zones.py` | 3차부터의 회차를 판정에 붙이는 도움 함수 · 영상마다 구역 맞추기 (4 · 5차도 쓴다) |
+| | `clip_inputs.py` · `lane_zones.py` | 3차부터의 회차를 판정에 붙이는 도움 함수 · 영상마다 구역 맞추기 (4 · 5차도 쓴다) |
 | | `sync_pair.py` · `sync_floor.py` | 두 카메라 시차 맞추기 (사람이 확정 · 발 자리로 자동 추정) |
 | | `calibrate_floor.py` | 바닥 지도 행렬 만들기 |
 | 실시간 | `live_run.py` | 실시간 카메라 2대 판정 — 팀 서버가 이 경로로 부른다 |

@@ -1,7 +1,7 @@
 note: |-
   5차 촬영(2026-12-02) 선반 카메라(angle0) 구역 — 초안 (2026-12-02, area_setting 장면을 눈으로 보고 그림, 사람 확인 전).
   화면 비율, **area_setting 장면 기준**. 영상마다 카메라 움직임만큼 옮겨 쓴다
-  (outputs/sync_floor_shoot5/register.csv 의 영상→area_setting 호모그래피 역, scripts/shoot3_zones.py --shoot 5 check 로 확인).
+  (outputs/sync_floor_shoot5/register.csv 의 영상→area_setting 호모그래피 역, scripts/lane_zones.py --shoot 5 check 로 확인).
   레인 이름은 센서 레인과 같다 (L1 칸타타 · L2 동과루 · L3 애플사이다). 받침의 왼쪽 두 칸은 비어 있어 구역 없음.
   5차는 받침을 왼쪽에서 비스듬히 본다 — 레인이 뒤로 갈수록 왼쪽으로 많이 기운다. 선 물건의 몸통이 바닥 칸보다 오른쪽에 보여서,
   구역은 칸 바닥이 아니라 **앞쪽에 선 물건이 보이는 자리**에 맞춰 그렸다.

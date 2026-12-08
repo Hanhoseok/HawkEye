@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
-import shoot3_eval as S  # noqa: E402
+import clip_inputs as S  # noqa: E402
 from src.fusion.shelf_events import TimeAxis  # noqa: E402
 
 SHIFT = np.array([[1, 0, 80], [0, 1, 5], [0, 0, 1]], float)   # 영상 → area_setting: +80px, +5px
@@ -69,7 +69,7 @@ def test_make_pair_zones_merges_band_map(tmp_path, monkeypatch):
                                                      "zones": []}), encoding="utf-8")
     (base / "angle0.yaml").write_text(yaml.safe_dump({"shelves": [], "zones": []}), encoding="utf-8")
     S.save_band_map(2.0, 0.1, "", base / "band_map.yaml")
-    monkeypatch.setattr(S, "homographies", lambda cam: {"N01": np.eye(3)})
+    monkeypatch.setattr(S, "homographies", lambda cam, register: {"N01": np.eye(3)})
     d = S.make_pair_zones("N01", tmp_path / "out", base)
     assert yaml.safe_load((d / "angle0.yaml").read_text(encoding="utf-8"))["band_map"] == [2.0, 0.1]
     with pytest.raises(KeyError):

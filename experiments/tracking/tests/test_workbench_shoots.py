@@ -63,13 +63,13 @@ def test_knobs_differ_by_how_each_shoot_links_the_two_views():
 
 
 def test_pair_zone_files_are_left_alone_when_nothing_changed(tmp_path):
-    import shoot3_eval
+    import clip_inputs
     path = tmp_path / "floor.yaml"
-    shoot3_eval._write_if_changed(path, "a: 1\n")
+    clip_inputs._write_if_changed(path, "a: 1\n")
     stamp = path.stat().st_mtime_ns
-    shoot3_eval._write_if_changed(path, "a: 1\n")
+    clip_inputs._write_if_changed(path, "a: 1\n")
     assert path.stat().st_mtime_ns == stamp and not list(tmp_path.glob("*.part"))
-    shoot3_eval._write_if_changed(path, "a: 2\n")
+    clip_inputs._write_if_changed(path, "a: 2\n")
     assert path.read_text(encoding="utf-8") == "a: 2\n" and not list(tmp_path.glob("*.part"))
 
 

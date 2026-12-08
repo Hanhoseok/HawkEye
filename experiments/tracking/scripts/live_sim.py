@@ -245,10 +245,10 @@ def main() -> int:
         skip = {"angle1": max(0.0, offset), "angle0": max(0.0, -offset)}
         times = {}
         if args.shoot >= 3:
-            import shoot3_eval
+            import clip_inputs
             video, ref = sync_pair.pair_files(pair, args.shoot)
             for cam, path in (("angle0", video), ("angle1", ref)):
-                times[cam] = shoot3_eval.cached_times(path, dual_eval.OUT / pair / f"times_{cam}.json")
+                times[cam] = clip_inputs.cached_times(path, dual_eval.OUT / pair / f"times_{cam}.json")
         live: dict[str, LiveSource] = {}
 
         def live_source(self, cam, start_s=None):

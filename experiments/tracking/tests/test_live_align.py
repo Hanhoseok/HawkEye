@@ -108,7 +108,7 @@ def test_move_watch_checks_on_schedule():
 
 def test_zones_follow_the_live_alignment(tmp_path):
     """실시간에 맞춘 자리만큼 구역이 옮겨진다 — 채점과 같은 함수(make_pair_zones)에 값을 직접 준다."""
-    import shoot3_eval
+    import clip_inputs
 
     base = tmp_path / "base"
     base.mkdir()
@@ -118,8 +118,8 @@ def test_zones_follow_the_live_alignment(tmp_path):
                                                       "zones": [{"name": "L1", "polygon": [[0.2, 0.2], [0.4, 0.2], [0.4, 0.4]]}]}),
                                       encoding="utf-8")
     shift = lambda dx, dy: np.array([[1, 0, -dx], [0, 1, -dy], [0, 0, 1.0]])   # 영상이 (dx, dy) 밀려 있다
-    same = shoot3_eval.make_pair_zones("_same", tmp_path / "out", base, hs=(np.eye(3), np.eye(3)))
-    moved = shoot3_eval.make_pair_zones("_moved", tmp_path / "out", base, hs=(shift(19.2, 0), shift(0, 10.8)))
+    same = clip_inputs.make_pair_zones("_same", tmp_path / "out", base, hs=(np.eye(3), np.eye(3)))
+    moved = clip_inputs.make_pair_zones("_moved", tmp_path / "out", base, hs=(shift(19.2, 0), shift(0, 10.8)))
     read = lambda d, name: yaml.safe_load((d / name).read_text(encoding="utf-8"))
     assert read(same, "angle0.yaml")["zones"][0]["polygon"][0] == pytest.approx([0.2, 0.2])
     assert read(moved, "angle0.yaml")["zones"][0]["polygon"][0] == pytest.approx([0.2, 0.21])       # 10.8px = 화면 높이의 1%

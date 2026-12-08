@@ -18,8 +18,6 @@ sys.path.insert(0, str(ROOT))
 
 import dual_eval as DE  # noqa: E402
 from scripts.labeling import pos_payments as PP  # noqa: E402
-import shoot3_eval as S3  # noqa: E402
-import shoot3_zones as Z  # noqa: E402
 import shoots  # noqa: E402
 import sync_floor as SF  # noqa: E402
 import sync_pair as SP  # noqa: E402
@@ -67,10 +65,10 @@ def test_profile_switch_moves_every_path_and_comes_back():
         DE.set_profile(4)
         assert DE.SHOOT == 4 and DE.OUT.name == "dual_eval_shoot4"
         assert DE.ZONES.name == DE.LABELS.name == "store01_shoot4" and DE.JUDGE_FILE.name == "store01_shoot4_judge.yaml"
-        assert S3.BASE.name == "store01_shoot4" and Z.REGISTER.parent.name == "sync_floor_shoot4" and Z.VIDEOS.name == "3(angle0)"
+        assert DE.register_file().parent.name == "sync_floor_shoot4"
         DE.set_profile(3)   # 분석 도구는 한 프로그램 안에서 회차를 오간다 — 카메라 맞추기 표도 따라와야 한다
         assert DE.OUT.name == "dual_eval_shoot3_prod" and DE.LABELS.name == "store01_shoot3"
-        assert S3.BASE.name == "store01_shoot3" and Z.REGISTER.parent.name == "sync_floor" and Z.VIDEOS.name == "2(angle0)"
+        assert DE.register_file().parent.name == "sync_floor"
     finally:
         DE.set_profile(2)
     assert DE.ZONES.name == "store01_dual"

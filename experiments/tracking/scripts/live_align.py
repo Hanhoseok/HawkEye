@@ -1,7 +1,7 @@
 """실시간 카메라 자리 맞추기 — 실행을 시작할 때 첫 장면을 기준 화면(area_setting)에 맞춘다 (후속 88, limitations F-12).
 
 구역 · 선반 띠 · 바닥 지도는 기준 화면 좌표로 그려져 있다. 채점은 영상마다 첫 장면을 기준 화면에 맞춰(호모그래피)
-구역을 그 영상의 카메라 자리로 옮긴다 (sync_floor.py register → shoot3_eval.make_pair_zones). 실시간도 **같은 계산**을 쓴다:
+구역을 그 영상의 카메라 자리로 옮긴다 (sync_floor.py register → clip_inputs.make_pair_zones). 실시간도 **같은 계산**을 쓴다:
 
     맞추기      sync_floor.register_frames   배경 SIFT + RANSAC, 영상 픽셀 → 기준 화면 픽셀
     실패 기준   sync_floor.MIN_INLIERS       일치점이 이보다 적으면 실패
@@ -26,7 +26,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = (1920, 1080)
-"""기준 화면의 크기 — 구역 옮기기(shoot3_eval.SIZE)와 같다. 다른 크기의 장면은 이 크기로 바꿔서 맞춘다."""
+"""기준 화면의 크기 — 구역 옮기기(clip_inputs.SIZE)와 같다. 다른 크기의 장면은 이 크기로 바꿔서 맞춘다."""
 
 
 def read_image(path: Path) -> np.ndarray | None:

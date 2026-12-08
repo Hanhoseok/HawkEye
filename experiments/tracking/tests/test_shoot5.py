@@ -15,8 +15,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 import dual_eval as DE  # noqa: E402
-import shoot3_eval as S3  # noqa: E402
-import shoot3_zones as Z  # noqa: E402
 import shoots  # noqa: E402
 import sync_floor as SF  # noqa: E402
 
@@ -36,7 +34,7 @@ def test_profile_switch_to_shoot5_and_back():
         DE.set_profile(5)
         assert DE.SHOOT == 5 and DE.OUT.name == "dual_eval_shoot5"
         assert DE.ZONES.name == DE.LABELS.name == "store01_shoot5" and DE.JUDGE_FILE.name == "store01_shoot5_judge.yaml"
-        assert S3.BASE.name == "store01_shoot5" and Z.REGISTER.parent.name == "sync_floor_shoot5" and Z.VIDEOS.name == "4(angle0)"
+        assert DE.register_file().parent.name == "sync_floor_shoot5"
     finally:
         DE.set_profile(2)
     assert DE.ZONES.name == "store01_dual"

@@ -5,7 +5,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import shoot3_zones as Z  # noqa: E402
+import lane_zones as Z  # noqa: E402
 
 
 def test_zone_file_has_sensor_lanes():

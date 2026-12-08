@@ -5,7 +5,7 @@
     python scripts/diagnose/eval_lanes3.py eval            # 정답·센서와 대조 → 화면 요약, outputs/lanes3/eval.csv
     python scripts/diagnose/eval_lanes3.py diff --set min_ratio=0.1   # SlotDiffConfig 값 바꿔 보기
 
-레인 구역은 zones/store01_shoot3/angle0.yaml (area_setting 기준) 을 영상마다 옮겨 쓴다 (shoot3_zones.py).
+레인 구역은 zones/store01_shoot3/angle0.yaml (area_setting 기준) 을 영상마다 옮겨 쓴다 (lane_zones.py).
 그림 비교는 src/shelf/slot_diff.py SlotDiff 그대로 — 사람 상자가 레인을 가렸다가 다시 0.6초 안 가리면 전후 그림을 비교.
 
 대조 규칙 (docs/multiview-progress.md 후속 20)
@@ -148,7 +148,7 @@ def parse_set(items: list[str] | None) -> SlotDiffConfig:
 
 
 def lane_boxes(pair: str, zones: dict, homs: dict) -> list[tuple[str, tuple[float, float, float, float]]]:
-    import shoot3_zones as Z
+    import lane_zones as Z
 
     polys = Z.clip_polygons(pair, zones, homs)
     return [(k, (float(polys[k][:, 0].min()), float(polys[k][:, 1].min()),
@@ -216,7 +216,7 @@ def fmt(v, spec: str) -> str:
 
 
 def diff(only: list[str] | None, cfg: SlotDiffConfig, dump: bool = False) -> None:
-    import shoot3_zones as Z
+    import lane_zones as Z
 
     zones, homs = Z.load_zones(), Z.load_homographies()
     episodes, status = [], []
