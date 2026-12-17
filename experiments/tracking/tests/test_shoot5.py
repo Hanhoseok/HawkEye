@@ -15,8 +15,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 import dual_eval as DE  # noqa: E402
-import shoot3_eval as S3  # noqa: E402
-import shoot3_zones as Z  # noqa: E402
 import shoots  # noqa: E402
 import sync_floor as SF  # noqa: E402
 
@@ -36,7 +34,7 @@ def test_profile_switch_to_shoot5_and_back():
         DE.set_profile(5)
         assert DE.SHOOT == 5 and DE.OUT.name == "dual_eval_shoot5"
         assert DE.ZONES.name == DE.LABELS.name == "store01_shoot5" and DE.JUDGE_FILE.name == "store01_shoot5_judge.yaml"
-        assert S3.BASE.name == "store01_shoot5" and Z.REGISTER.parent.name == "sync_floor_shoot5" and Z.VIDEOS.name == "4(angle0)"
+        assert DE.register_file().parent.name == "sync_floor_shoot5"
     finally:
         DE.set_profile(2)
     assert DE.ZONES.name == "store01_dual"
@@ -99,7 +97,7 @@ def test_live_inputs_use_the_shoots_trusted_lanes_when_none_given():
     def setup(shoot, sensor=True, lanes=None):
         cfg = SimpleNamespace(fusion=SimpleNamespace(sensor_kinds=dict(shoots.LANE_KIND)), risk=SimpleNamespace())
         DE.set_profile(shoot)
-        return DE.live_inputs(cfg, sensor, False, lanes), set(cfg.fusion.sensor_kinds)
+        return DE.use_inputs(cfg, sensor, False, lanes), set(cfg.fusion.sensor_kinds)
 
     def fed(used):
         """세 레인의 꺼냄 기록 가운데 센서 입력을 지나는 레인."""

@@ -80,8 +80,9 @@ dual_eval.DualJudge = _capturing(dual_eval.DualJudge)
 
 def judge_with(run_dir: str, opts: dict, pair: str, base: AppConfig, table: SyncTable, band) -> tuple[dict, object]:
     dual_eval.OUT = ROOT / "outputs" / run_dir
-    dual_eval.OVERVIEW_POSE = bool(opts.get("pose"))
     dual_eval.OVERRIDES = list(opts.get("set") or [])   # 예전 설정 기록은 그때의 발 점(상자)으로
+    if opts.get("pose"):   # 매장 카메라 팔 뻗기를 판정에 넣은 옛 보기
+        dual_eval.OVERRIDES.append("fusion.overview_reach_seconds=0.3")
     b = base
     if opts.get("reach_takes") or opts.get("fusion"):
         from copy import deepcopy
@@ -214,7 +215,7 @@ def _shelf_items(run_dir: str, pair: str, w: int, h: int, fps: float, offset: fl
 
 
 def _overview_items(run_dir: str, pair: str, ms_of) -> list:
-    """전체 카메라에서 찾은 상품 (scripts/product_overview_items.py 가 남긴 것) — [장면 번호, 상품들, 그 장면의 시각(ms)].
+    """전체 카메라에서 찾은 상품 (scripts/products/product_overview_items.py 가 남긴 것) — [장면 번호, 상품들, 그 장면의 시각(ms)].
     보기만 한다 — 판정에는 안 들어간다. 기록이 없으면 빈 목록."""
     return _item_rows(ROOT / "outputs" / run_dir / pair / "angle1" / "product_items.jsonl", ms_of)
 

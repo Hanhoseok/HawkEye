@@ -236,7 +236,7 @@ def test_wrong_item_found_does_not_change_the_verdict():
 # ---------------------------------------------------------------------- 센서 기록 이어 읽기
 
 def test_sensor_record_that_does_not_follow_the_one_before_is_read_from_the_counts(tmp_path):
-    import shoot3_eval
+    import clip_inputs
 
     path = tmp_path / "N11.csv"
     path.write_text("time_sec,lane,event,before,after,delta,in_video,start_sec\n"
@@ -244,18 +244,18 @@ def test_sensor_record_that_does_not_follow_the_one_before_is_read_from_the_coun
                     "7.61,L1,REMOVE,1,0,-1,1,3.878\n"
                     "12.61,L1,ADD,0,1,1,1,11.186\n"
                     "13.61,L3,ADD,0,2,2,1,12.156\n", encoding="utf-8")       # 5차 N11: L3 은 1개 남았는데 '0 → 2'로 적혔다
-    events = shoot3_eval.load_sensor(path, 0.0)
+    events = clip_inputs.load_sensor(path, 0.0)
     assert [(e.slot, e.delta_g) for e in events] == [("L3", -1.0), ("L1", -1.0), ("L1", 1.0), ("L3", 1.0)]
 
 
 def test_sensor_record_is_left_alone_when_the_counts_would_flip_it(tmp_path):
-    import shoot3_eval
+    import clip_inputs
 
     path = tmp_path / "x.csv"
     path.write_text("time_sec,lane,event,before,after,delta,in_video,start_sec\n"
                     "1.0,L1,REMOVE,3,2,-1,1,\n"
                     "5.0,L1,REMOVE,3,2,-1,1,\n", encoding="utf-8")           # 뒤 개수 차이가 0 — 적힌 그대로 둔다
-    assert [e.delta_g for e in shoot3_eval.load_sensor(path, 0.0)] == [-1.0, -1.0]
+    assert [e.delta_g for e in clip_inputs.load_sensor(path, 0.0)] == [-1.0, -1.0]
 
 
 def test_live_sensor_rows_are_read_in_continuity_too():
@@ -292,7 +292,7 @@ def test_live_sensor_continuity_follows_rows_it_does_not_emit():
 
 def test_recorded_sensor_continuity_follows_resync_rows(tmp_path):
     """녹화본도 RESYNC · 영상 밖 줄의 개수를 따라간다 — 채워 넣은 뒤의 기록을 잘못 고치지 않는다."""
-    import shoot3_eval
+    import clip_inputs
 
     f = tmp_path / "X.csv"
     f.write_text("time_sec,lane,event,before,after,delta,in_video\n"
@@ -301,4 +301,4 @@ def test_recorded_sensor_continuity_follows_resync_rows(tmp_path):
                  "3.0,L1,REMOVE,5,4,-1,1\n"
                  "4.0,L1,REMOVE,4,2,-2,0\n"
                  "5.0,L1,REMOVE,2,1,-1,1\n", encoding="utf-8")
-    assert [e.delta_g for e in shoot3_eval.load_sensor(f, 0.0)] == [-1.0, -1.0, -1.0]
+    assert [e.delta_g for e in clip_inputs.load_sensor(f, 0.0)] == [-1.0, -1.0, -1.0]

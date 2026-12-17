@@ -135,10 +135,6 @@ class CrossViewLinker:
         if appearance is not None:
             track.appearance = appearance
 
-    def forget(self, view: str, person_id: int) -> None:
-        """신원이 합쳐져 없어진 번호."""
-        (self._detail if view == "detail" else self._overview).pop(person_id, None)
-
     # ------------------------------------------------------------------ 짝짓기
 
     def update(self, now_ms: float) -> list[Link]:

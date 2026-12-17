@@ -191,7 +191,7 @@ def test_build_zones_makes_a_base_folder_for_today(tmp_path):
 
 def test_two_steps_give_the_same_zones_as_one_step(tmp_path):
     """그날의 기준으로 한 번, 실행할 때 한 번 — 두 번 옮긴 구역이 한 번에 옮긴 것과 같다 (선반 상자가 커지지 않는다)."""
-    import shoot3_eval
+    import clip_inputs
 
     def turn(deg, dx, dy):
         c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
@@ -204,8 +204,8 @@ def test_two_steps_give_the_same_zones_as_one_step(tmp_path):
     cam = lambda name: live_setup.CameraSetup(name, np.zeros((1080, 1920, 3), np.uint8), align, 500, 600, list(BASE), marks, None,
                                               None, "align", list(marks))
     today = live_setup.build_zones(base, tmp_path / "today", cam("angle1"), cam("angle0"))
-    two = shoot3_eval.make_pair_zones("_two", tmp_path / "out", today, hs=(to_today, to_today))
-    one = shoot3_eval.make_pair_zones("_one", tmp_path / "out", base, hs=(to_base @ to_today, to_base @ to_today))
+    two = clip_inputs.make_pair_zones("_two", tmp_path / "out", today, hs=(to_today, to_today))
+    one = clip_inputs.make_pair_zones("_one", tmp_path / "out", base, hs=(to_base @ to_today, to_base @ to_today))
     read = lambda d, name: yaml.safe_load((d / name).read_text(encoding="utf-8"))
     a, b = read(two, "angle0.yaml"), read(one, "angle0.yaml")
     assert a["shelves"][0]["box"] == pytest.approx(b["shelves"][0]["box"], abs=2e-5) and "quad" not in a["shelves"][0]

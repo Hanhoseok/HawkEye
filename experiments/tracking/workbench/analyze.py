@@ -277,7 +277,7 @@ def _floor_facts(data: dict) -> list[dict]:
 def sensor_log(path, offset_ms: float, lanes: tuple[str, ...]) -> list[dict]:
     """센서 로그(labels/<회차>/sensor/<짝>.csv)의 꺼냄 · 놓음 기록 — 화면에 그릴 모양. 시각은 판정과 같게 선반 카메라 시각 + 시차.
 
-    판정이 읽는 것(scripts/shoot3_eval.load_sensor)은 영상 안 + lanes 의 레인뿐이다. 여기서는 안 쓰는 기록도 함께 싣고 까닭(skip)을 적는다.
+    판정이 읽는 것(scripts/clip_inputs.load_sensor)은 영상 안 + lanes 의 레인뿐이다. 여기서는 안 쓰는 기록도 함께 싣고 까닭(skip)을 적는다.
     RESYNC(개수 변화 0)는 뺀다.
     """
     import csv

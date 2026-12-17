@@ -1,10 +1,17 @@
-"""3차 결제 초안 (scripts/beep_payments.py) — 삑 소리 찾기·계산 묶기·시나리오 규칙, 3차 라벨 경로."""
+"""3차 결제 초안 (scripts/labeling/beep_payments.py) — 삑 소리 찾기·계산 묶기·시나리오 규칙, 3차 라벨 경로."""
 import numpy as np
 import pytest
 
-import scripts.beep_payments as B
-import scripts.label_payments as L
-from scripts.label_payments import PaymentLabel
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import label_payments as L  # noqa: E402 — 초안 도구가 부르는 것과 같은 모듈 (한 모듈을 두 이름으로 부르지 않는다)
+from label_payments import PaymentLabel  # noqa: E402
+from scripts.labeling import beep_payments as B  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

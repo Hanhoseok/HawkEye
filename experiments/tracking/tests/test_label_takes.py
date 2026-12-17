@@ -3,8 +3,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import label_takes as L  # noqa: E402
-from label_takes import SensorRow, TakeLabel  # noqa: E402
+from scripts.labeling import label_takes as L  # noqa: E402
+from scripts.labeling.label_takes import SensorRow, TakeLabel  # noqa: E402
 
 
 def take(t, lane="L2", qty=1, action="take"):

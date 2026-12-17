@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import shoots  # noqa: E402
 from workbench import labels as label_store  # noqa: E402
 from workbench.analyze import analyze, card, sensor_log  # noqa: E402
 
@@ -109,7 +110,7 @@ VERSION = 41
 RUN_KEY = "current"
 
 
-ADDED = ROOT / "labels" / "store01_dual" / "added.csv"
+ADDED = shoots.labels(shoots.FIRST_DUAL) / "added.csv"
 BATCH_NAME = {"shoot2": "2차 촬영", "added": "추가한 영상", "shoot3": "3차 촬영", "shoot4": "4차 촬영", "shoot5": "5차 촬영"}
 
 
@@ -147,45 +148,43 @@ class Profile:
     """결제 기록(labels/<회차>/payments.csv)을 결제로 쓴다. False 면 계산대 체류 = 결제."""
 
 
+def _signature_files(shoot: int) -> tuple[Path, ...]:
+    """모든 짝의 결과를 바꿀 수 있는 파일: 설정 · 그 회차의 구역 (3차부터는 선반 카메라 바닥 지도 · 띠 변환 · 카메라 맞추기 표도)."""
+    zones = shoots.zones(shoot)
+    if not shoots.per_clip(shoot):
+        return (ROOT / "config.yaml", zones / "floor.yaml", zones / "angle0.yaml")
+    return (ROOT / "config.yaml", *(zones / n for n in ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
+            shoots.get(shoot).sync_out / "register.csv")
+
+
+def _profile(shoot: int, name: str, out: Path, can_add: bool, **more) -> Profile:
+    """회차의 기본 보기 — 경로는 scripts/shoots.py 의 것 그대로."""
+    return Profile(shoot, name, shoots.records(shoot), shoots.labels(shoot), shoots.zones(shoot), out, shoots.judge_file(shoot),
+                   _signature_files(shoot), can_add, **more)
+
+
 PROFILES = {
-    2: Profile(2, "2차 촬영", ROOT / "outputs" / "dual_eval_pose3", ROOT / "labels" / "store01_dual",
-               ROOT / "zones" / "store01_dual", OUT, ROOT / "configs" / "store01_dual_judge.yaml",
-               (ROOT / "config.yaml", ROOT / "zones" / "store01_dual" / "floor.yaml",
-                ROOT / "zones" / "store01_dual" / "angle0.yaml"), True),
-    # 3차는 영상마다 카메라가 조금씩 움직여, 기본 구역을 영상별 화면으로 옮겨 쓴다 (outputs/sync_floor/register.csv).
+    2: _profile(2, "2차 촬영", OUT, True),
+    # 3차부터는 영상마다 카메라가 조금씩 움직여, 기본 구역을 영상별 화면으로 옮겨 쓴다 (카메라 맞추기 표 register.csv).
     # 새 영상을 넣으려면 그 맞추기부터 해야 해서 도구에서 추가하지 못한다.
-    # 3차의 기본 기록은 상품 모델 기록이다 (후속 56 — scripts/dual_eval.py RECORDS 와 같은 폴더). 판정 값도 그쪽 3차 기본 그대로:
-    # 전체 카메라 개수 · 든 사람으로 주인 · 선반 앞 머묾 안 씀.
-    3: Profile(3, "3차 촬영", ROOT / "outputs" / "dual_eval_shoot3_prod", ROOT / "labels" / "store01_shoot3",
-               ROOT / "zones" / "store01_shoot3", OUT / "shoot3", ROOT / "configs" / "store01_shoot3_judge.yaml",
-               (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot3" / n for n in
-                                        ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
-                ROOT / "outputs" / "sync_floor" / "register.csv"), False,
-               # 3차는 결제 라벨만 넣어 본다 (후속 84, 사용자 2026-11-27 — 센서 로그는 4차에만 해당한다. 후속 64 ~ 83 은 센서 기록(L1 · L2)도 넣었다).
-               # 3차에는 실제 결제 로그가 없어 사람이 적은 결제 라벨(payments.csv)을 쓴다. 수치 조정의 초안도 같은 입력으로 판정한다 (Builder._build).
-               payment="결제 라벨 (사람이 적음)", sensor_lanes=(), payments=True,
-               note="사람이 적은 결제 라벨을 넣은 판정입니다. 센서는 안 넣습니다 — 센서 로그는 4차에만 해당합니다."),
+    # 3차는 결제 라벨만 넣어 본다 (후속 84, 사용자 2026-11-27 — 센서 로그는 4차에만 해당한다). 3차에는 실제 결제 로그가 없어
+    # 사람이 적은 결제 라벨(payments.csv)을 쓴다. 수치 조정의 초안도 같은 입력으로 판정한다 (Builder._build).
+    3: _profile(3, "3차 촬영", OUT / "shoot3", False,
+                payment="결제 라벨 (사람이 적음)", sensor_lanes=(), payments=True,
+                note="사람이 적은 결제 라벨을 넣은 판정입니다. 센서는 안 넣습니다 — 센서 로그는 4차에만 해당합니다."),
     # 4차(2026-11-19)는 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 · L2) + 결제 로그 (사용자 방향, 2026-11-20).
-    # 수치 조정도 켠다 (사용자 결정 2026-11-23, 후속 65) — 초안도 같은 입력(센서 로그 + 결제 로그)으로 판정한다. 적용한 값은 configs/store01_shoot4_judge.yaml.
-    4: Profile(4, "4차 촬영", ROOT / "outputs" / "dual_eval_shoot4", ROOT / "labels" / "store01_shoot4",
-               ROOT / "zones" / "store01_shoot4", OUT / "shoot4", ROOT / "configs" / "store01_shoot4_judge.yaml",
-               (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot4" / n for n in
-                                        ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
-                ROOT / "outputs" / "sync_floor_shoot4" / "register.csv"), False,
-               payment="결제 로그 (POS)", sensor_lanes=("L1", "L2"), payments=True,
-               note="센서 로그(L1 · L2)와 결제 로그(POS)를 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 쓰고 카메라와 결제 로그로 셉니다."),
-    # 5차(2026-12-02)도 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 ~ L3, shoots.Shoot.sensor_lanes) + 결제 로그 (후속 89 의 기준, 40 / 41).
+    # 수치 조정도 켠다 (사용자 결정 2026-11-23, 후속 65) — 초안도 같은 입력으로 판정한다. 적용한 값은 configs/store01_shoot4_judge.yaml.
+    4: _profile(4, "4차 촬영", OUT / "shoot4", False,
+                payment="결제 로그 (POS)", sensor_lanes=shoots.get(4).sensor_lanes, payments=True,
+                note="센서 로그(L1 · L2)와 결제 로그(POS)를 넣은 판정입니다. 센서 L3(애플사이다)은 판정에 안 쓰고 카메라와 결제 로그로 셉니다."),
+    # 5차(2026-12-02)도 최종 판정 흐름 그대로 본다: 상품 모델 기록 + 센서 로그(L1 ~ L3) + 결제 로그 (후속 89 의 기준).
     # 정답표(truth.csv)에는 이름으로 종류를 모르는 L1 · S1 두 줄만 있다 (2026-12-08, 센서 · 결제 로그 + 두 카메라 장면으로 확인 — 둘 다 절도).
     # 나머지 41편은 정답표에 줄이 없어 세트 · 정답을 이름 첫 글자로 매긴다 (dual_eval.score 와 같게).
     # 수치 조정은 안 켰다: 적용한 값 파일이 생기면 5차 기준 점수(baselines/shoot5_*)가 그 값으로 바뀐다 — 켤지는 사용자가 정한다 (4차는 2026-11-23 에 켬).
-    5: Profile(5, "5차 촬영", ROOT / "outputs" / "dual_eval_shoot5", ROOT / "labels" / "store01_shoot5",
-               ROOT / "zones" / "store01_shoot5", OUT / "shoot5", ROOT / "configs" / "store01_shoot5_judge.yaml",
-               (ROOT / "config.yaml", *(ROOT / "zones" / "store01_shoot5" / n for n in
-                                        ("floor.yaml", "angle0.yaml", "floor_angle0.yaml", "band_map.yaml")),
-                ROOT / "outputs" / "sync_floor_shoot5" / "register.csv"), False,
-               payment="결제 로그 (POS)", sensor_lanes=("L1", "L2", "L3"), payments=True, can_tune=False,
-               note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표에는 L1 · S1 두 편만 있고 (둘 다 절도), "
-                    "나머지 41편의 정답은 이름 첫 글자(T = 절도)로 매깁니다. 손님 수 정답도 그 두 편에만 있습니다. 수치 조정은 아직 안 켰습니다."),
+    5: _profile(5, "5차 촬영", OUT / "shoot5", False,
+                payment="결제 로그 (POS)", sensor_lanes=shoots.get(5).sensor_lanes, payments=True, can_tune=False,
+                note="센서 로그(L1 ~ L3)와 결제 로그(POS)를 넣은 판정입니다. 정답표에는 L1 · S1 두 편만 있고 (둘 다 절도), "
+                     "나머지 41편의 정답은 이름 첫 글자(T = 절도)로 매깁니다. 손님 수 정답도 그 두 편에만 있습니다. 수치 조정은 아직 안 켰습니다."),
 }
 """열쇠는 보기 번호 — 주소(#/3)와 요청(?shoot=3)에 쓴다. 회차의 기본 기록은 회차 번호 그대로이고,
 같은 회차의 다른 기록(견줘 보기)은 다른 번호를 쓴다 (Profile.shoot 는 그대로 회차)."""

@@ -176,7 +176,7 @@ def run_mode(shoot: int, mode: str, out: Path | None, sets: list[str], identity_
     dual_eval.IDENTITY_CHECK = identity_check
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            dual_eval.judge(None, True, spec.get("sensor", False), f"regress_{mode}", False, spec.get("payments", False))
+            dual_eval.judge(None, True, spec.get("sensor", False), f"regress_{mode}", spec.get("payments", False))
         last = dual_eval.LAST_JUDGE
         return {"rows": [slim(r) for r in last["rows"] if scored(r)], "failed": list(last["failed"]), "skipped": list(last["skipped"])}
     finally:

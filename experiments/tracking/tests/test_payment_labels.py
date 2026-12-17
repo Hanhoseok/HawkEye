@@ -1,6 +1,13 @@
 """결제 라벨 파일(scripts/label_payments.py) 읽기·쓰기와 판정용 결제 기록 변환."""
 
-from scripts.label_payments import PaymentLabel, load_feed, load_labels, renumber, save_labels, scenario_hint
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from label_payments import PaymentLabel, load_feed, load_labels, renumber, save_labels, scenario_hint  # noqa: E402
 
 
 def test_roundtrip_and_feed_keeps_only_paid(tmp_path):
@@ -38,14 +45,14 @@ def test_scenario_hint_uses_scenario_prefix():
 
 
 def test_arrow_keys_map_to_frame_and_second_steps():
-    import scripts.label_payments as L
+    import label_payments as L
     assert L.normalize_key(2424832) == ord("a") and L.normalize_key(2555904) == ord("d")   # ← →
     assert L.normalize_key(2490368) == L.KEY_UP and L.normalize_key(2621440) == L.KEY_DOWN  # ↑ ↓
     assert L.normalize_key(ord("[")) == ord("[") and L.normalize_key(-1) == 255
 
 
 def test_save_offset_writes_manual_row_only_when_changed(tmp_path, monkeypatch):
-    import scripts.label_payments as L
+    import label_payments as L
     from src.inputs.sync import SyncRow, SyncTable
     monkeypatch.setattr(L, "LABELS", tmp_path)
     row = SyncRow("N1", "1(angle0)/a.mp4", "1(angle1)/b.mp4", -200.0, "trajectory")

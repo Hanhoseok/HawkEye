@@ -436,15 +436,15 @@ python run_tracking.py --source data/merl/Videos_MERL_Shopping_Dataset/27_1_crop
     --tracker-fps 30 --stride 2 --no-video --no-takes --out-dir outputs/merl/27_1
 
 # train 에서 고르고 test 에서 평가
-python scripts/merl_eval.py --train 1_1 2_1 3_1 --test 27_1 28_1 29_1
+python scripts/legacy/merl_eval.py --train 1_1 2_1 3_1 --test 27_1 28_1 29_1
 
 # 특징 판별력만 따로 보기
-python scripts/merl_feature_check.py --videos 6 --stride 5
+python scripts/legacy/merl_feature_check.py --videos 6 --stride 5
 
 # 신원 판정 방식별 보정 (train, 첫 실행은 임베딩 캐시를 만드느라 영상당 1~2분)
-python scripts/identity_calibration.py
+python scripts/legacy/identity_calibration.py
 
 # 신원 레지스트리만 새 설정으로 다시 돌리고 (YOLO 재실행 없음) TAKE 평가
-python scripts/replay_identity.py --names 27_1 28_1 ... 41_1 --out outputs/merl_edge
-python scripts/merl_eval.py --train 1_1 ... 20_1 --test 27_1 ... 41_1 --test-runs outputs/merl_edge
+python scripts/legacy/replay_identity.py --names 27_1 28_1 ... 41_1 --out outputs/merl_edge
+python scripts/legacy/merl_eval.py --train 1_1 ... 20_1 --test 27_1 ... 41_1 --test-runs outputs/merl_edge
 ```

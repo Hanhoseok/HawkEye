@@ -55,7 +55,7 @@ zones:
 ### 좌표 정하는 법
 
 ```bash
-python scripts/export_frame.py data/videos/store-aisle-detection.mp4 --frame 2000
+python scripts/legacy/export_frame.py data/videos/store-aisle-detection.mp4 --frame 2000
 ```
 
 격자가 입혀진 프레임이 저장되고, 라벨은 `상대좌표|픽셀` 형식이다.
@@ -70,8 +70,8 @@ python scripts/export_frame.py data/videos/store-aisle-detection.mp4 --frame 200
 | `src/zones/geometry.py` | ray casting(포함), Sutherland-Hodgman(자르기), shoelace(넓이). **외부 라이브러리 없음** |
 | `src/zones/zone_map.py` | zones.yaml 로드, 프레임 크기에 맞춰 환산, bbox 와의 관계 판정 |
 | `src/core/types.py` | `Zone`, `ZoneType`, `ZoneHit` 계약 |
-| `scripts/export_frame.py` | 좌표 지정을 돕는 격자 프레임 출력 |
-| `scripts/zone_report.py` | 신원별 구역 체류 집계 |
+| `scripts/legacy/export_frame.py` | 좌표 지정을 돕는 격자 프레임 출력 |
+| `scripts/legacy/zone_report.py` | 신원별 구역 체류 집계 |
 
 shapely 를 쓰지 않은 이유: 필요한 연산이 두 개뿐이고, 의존성을 늘리면 계층 분리 원칙이 흐려진다.
 

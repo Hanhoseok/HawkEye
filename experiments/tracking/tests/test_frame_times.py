@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import label_payments as LP  # noqa: E402
-import label_takes as L  # noqa: E402
+from scripts.labeling import label_takes as L  # noqa: E402
 import sync_floor as SF  # noqa: E402
 import sync_pair as SP  # noqa: E402
 from src.inputs import frame_times as FT  # noqa: E402

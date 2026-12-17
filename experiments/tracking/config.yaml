@@ -56,7 +56,7 @@ tracker:
     # 미검증 위험: 혼잡하고 옷차림이 비슷한 장면에서의 오병합(false merge).
 
 # 구역 정의 — 좌표는 카메라 설치 위치에 종속이므로 별도 파일에 둔다
-# 새로 정할 때: python scripts/export_frame.py <영상> --frame <번호>
+# 새로 정할 때: python scripts/legacy/export_frame.py <영상> --frame <번호>
 zones:
   enabled: true
   path: zones/store-aisle.yaml
@@ -71,7 +71,7 @@ identity:
   match_threshold: 0.65
   max_templates: 5           # 한 사람당 외형 템플릿 수. 크기·자세 변화를 견디려면 여러 개가 필요
   # 몇 초마다 사진을 한 장 더 모을지. 같은 5초라도 0.5초 간격 10장이 1초 간격 5장보다
-  # 같은 사람을 잘 잇는다 (88% vs 80%, scripts/identity_calibration.py)
+  # 같은 사람을 잘 잇는다 (88% vs 80%, scripts/legacy/identity_calibration.py)
   template_refresh_seconds: 0.5
   # 이 시간 동안 '연속으로' 안 보이면 매장을 나간 것으로 본다. 체류 시간 상한이 아니다.
   # 보일 때마다 시계가 초기화되므로 계속 보이는 고객은 몇 분이든 유지된다.

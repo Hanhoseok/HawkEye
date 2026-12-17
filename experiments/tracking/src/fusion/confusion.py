@@ -6,30 +6,14 @@
           그 사람이 다시 보이거나 merged_max_ms 가 지날 때까지 (4차 C05: 두 사람이 상자 하나가 됐다)
 
 번호가 실제로 틀렸는지는 모른다 — 틀릴 수 있는 구간을 알려 줄 뿐이다. 무엇을 할지는 판정(DualJudge)이 정한다.
-세는 스크립트(scripts/confusion_count.py)와 같은 정의다. 스크립트는 끝까지 본 뒤 1초보다 짧게 산 번호를 빼지만 여기는 못 뺀다.
+세는 스크립트(scripts/diagnose/confusion_count.py)와 같은 정의다. 스크립트는 끝까지 본 뒤 1초보다 짧게 산 번호를 빼지만 여기는 못 뺀다.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-
-def overlap(a, b) -> float:
-    """두 상자가 겹친 넓이 ÷ 작은 상자 넓이."""
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
-    return w * h / small if small > 0 else 0.0
-
-
-def covered(mine, other) -> float:
-    """mine 상자 넓이 가운데 other 가 덮은 비율."""
-    w = min(mine[2], other[2]) - max(mine[0], other[0])
-    h = min(mine[3], other[3]) - max(mine[1], other[1])
-    area = (mine[2] - mine[0]) * (mine[3] - mine[1])
-    return w * h / area if w > 0 and h > 0 and area > 0 else 0.0
+from ..core.boxes import covered, overlap  # noqa: F401 — 이 모듈의 이름으로도 쓴다
 
 
 @dataclass

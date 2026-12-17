@@ -20,7 +20,7 @@
 python run_tracking.py --source data/videos/store-aisle-detection.mp4 \
   --start-frame 1200 --stride 2 --tracker-fps 30 --max-frames 200 \
   --out-dir outputs/store-aisle
-python scripts/analyze_observations.py outputs/store-aisle/observations.jsonl --min-frames 10
+python scripts/legacy/analyze_observations.py outputs/store-aisle/observations.jsonl --min-frames 10
 ```
 
 ## 기본 설정 결과
@@ -99,7 +99,7 @@ ByteTrack 은 **움직임(칼만 필터) + IoU 만으로 매칭하며 외형(app
 
 > 영상: 768x432, 12fps, 596 frames. 전체 구간 처리 (`--tracker-fps 12`)
 
-`scripts/find_crossings.py` 로 bbox 가 겹치는 구간을 먼저 찾았다.
+`scripts/legacy/find_crossings.py` 로 bbox 가 겹치는 구간을 먼저 찾았다.
 
 | track 쌍 | 구간 | 최대 IoU |
 |---|---|---|
@@ -116,7 +116,7 @@ track 8: frame 343 cx=400.2  ->  frame 352 cx=502.1   (+102px, 9프레임)
 track 10:                        frame 355 cx=413.4   (track 8 이 있던 자리)
 ```
 
-`scripts/detect_id_jumps.py` 가 이 패턴을 자동으로 잡아낸다.
+`scripts/legacy/detect_id_jumps.py` 가 이 패턴을 자동으로 잡아낸다.
 
 ### 세 설정 비교
 
@@ -151,7 +151,7 @@ IoU 게이트(0.5)를 통과하고, 외형 비교가 정상 작동하기 때문�
 | BoT-SORT 기본 | ❌ | ✅ |
 | BoT-SORT 개방 | ✅ | ✅ |
 
-`scripts/detect_id_jumps.py` 로 교차 검증한 결과, store-aisle 의 실패는 '분열'로만 잡히고
+`scripts/legacy/detect_id_jumps.py` 로 교차 검증한 결과, store-aisle 의 실패는 '분열'로만 잡히고
 '뒤바뀜'으로는 잡히지 않는다. 두 도구가 서로 다른 실패를 정확히 구분한다.
 
 ## 전체 영상 검증 (65초 / 1,961 처리프레임)

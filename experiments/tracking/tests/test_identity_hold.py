@@ -1,4 +1,4 @@
-"""신원 보류 두 가지 (후속 45, docs/multiview-progress.md).
+"""포개진 상자의 신원 보류 (후속 45, docs/multiview-progress.md).
 
 - identity.nested_hold_overlap: 새 신원을 만들려는 상자가 이미 신원이 있는 상자와 포개져 있으면 만들지 않고 보류.
   3차 C03: 한 사람 위에 상자가 둘(머리 상자 + 큰 상자, 윗몸 상자 + 온몸 상자) 나와 두 번째 상자가 새 신원이 됐다.
@@ -7,8 +7,6 @@
 - 포개진 채 태어난 신원 이어받기 (후속 105): 이미 보이는 신원의 상자에 포개진 채 새 신원이 됐고 생김새가 그 신원과 같은 상자는,
   그 신원이 곧바로 사라져 돌아오지 않으면 그 신원에 합친다 — 한 사람 위의 두 상자였다.
   5차 T03: 문 앞 의자까지 덮은 늘어난 상자가 손님 신원을 쥔 채 끊기고, 따로 나온 맞는 윗몸 상자가 새 신원이 돼 나감이 안 잡혔다.
-- identity.min_identity_score: 탐지 점수가 낮은 상자로는 신원을 만들지도, 되살아난 번호를 다시 판정하지도 않고 보류.
-  3차 C03: 놓친 손님 번호가 사람 없는 창가 상자(0.26)에 되살아나 그 손님 신원이 됐다.
 """
 
 from __future__ import annotations
@@ -138,44 +136,6 @@ def test_revived_track_held_as_nested_keeps_its_owner_for_the_next_look():
     assert reg._recheck.get(1) == b
     # 번호 1 이 제자리(B)로 돌아오면 B 로 이어진다
     assert show(reg, 2.3, [(2, A_BODY), (1, AWAY)])[1] == b
-
-
-# ---------------------------------------------------------------- 낮은 탐지 점수
-
-def test_low_score_box_gets_no_identity_until_the_score_rises():
-    reg = registry(min_identity_score=0.4)
-    assert show(reg, 0.0, [(1, WINDOW, 0.26)])[1] == -1
-    assert reg.holds[-1] == {"track": 1, "ms": 0.0, "why": "score"}
-    assert show(reg, 0.1, [(1, WINDOW, 0.39)])[1] == -1
-    assert show(reg, 0.2, [(1, WINDOW, 0.40)])[1] > 0
-    off = registry()
-    assert show(off, 0.0, [(1, WINDOW, 0.26)])[1] > 0
-
-
-def test_a_track_that_already_has_an_identity_keeps_it_when_the_score_dips():
-    reg = registry(min_identity_score=0.4)
-    a = show(reg, 0.0, [(1, A_BODY, 0.9)])[1]
-    assert show(reg, 0.1, [(1, A_BODY, 0.26)])[1] == a
-    assert not reg.holds
-
-
-def test_revived_track_on_a_low_score_box_does_not_bring_the_identity_back():
-    """C03 13.33초: 놓친 손님 번호가 창가의 낮은 점수 상자에 되살아남 → 손님 신원을 주지 않고, 그 신원은 비어 있어야 한다."""
-    reg = registry(min_identity_score=0.4, track_gap_recheck_seconds=1.0)
-    a = show(reg, 0.0, [(1, A_BODY)])[1]
-    out = show(reg, 2.0, [(1, WINDOW, 0.26), (2, A_BODY)])   # 진짜 A 는 새 번호 2 로 같은 장면에
-    assert out == {1: -1, 2: a}
-    assert reg.holds[-1]["why"] == "score"
-    # 점수가 오르면 그때 다시 판정한다 — A 는 이미 보이는 중이라 창가 상자는 새 신원
-    later = show(reg, 2.1, [(1, WINDOW, 0.6), (2, A_BODY)])
-    assert later[2] == a and later[1] not in (a, -1)
-
-
-def test_a_short_gap_is_not_a_revival():
-    """1초 안에 이어진 번호는 다시 판정하지 않으므로 점수가 낮아도 신원이 그대로다."""
-    reg = registry(min_identity_score=0.4, track_gap_recheck_seconds=1.0)
-    a = show(reg, 0.0, [(1, A_BODY)])[1]
-    assert show(reg, 0.5, [(1, A_BODY, 0.3)])[1] == a
 
 
 # ---------------------------------------------------------------- 관절로 가르기 (후속 46)

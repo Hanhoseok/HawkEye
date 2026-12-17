@@ -117,7 +117,7 @@ class MultiCameraPipeline:
         # 실시간에서 붙이는 것 (후속 87) — 없으면 예전 그대로 돈다.
         self.product_detector = None
         """상품 모델. 있으면 두 카메라의 모든 장면에서 상품 상자를 찾아 판정에 넘긴다 (든 사람 · 임시 개수 · 물건 장부).
-        녹화본 판정은 이 상자를 미리 만든 product_items.jsonl 에서 읽는다 (scripts/product_overview_items.py) — 같은 모양."""
+        녹화본 판정은 이 상자를 미리 만든 product_items.jsonl 에서 읽는다 (scripts/products/product_overview_items.py) — 같은 모양."""
         self.sensor_feed = None
         """서버 센서 기록 (src/inputs/live_feeds.LiveSensorFeed) — 장면마다 새 기록을 판정에 넣는다."""
         self.payment_feed = None
@@ -329,7 +329,7 @@ class MultiCameraPipeline:
         return stats
 
     def _products(self, frame, files: dict) -> list | None:
-        """이 장면의 상품 상자 [[종류, x1, y1, x2, y2, 점수], …] — scripts/product_overview_items.row 와 같은 반올림."""
+        """이 장면의 상품 상자 [[종류, x1, y1, x2, y2, 점수], …] — scripts/products/product_overview_items.row 와 같은 반올림."""
         if self.product_detector is None:
             return None
         items = [[d.class_name, *(round(float(v), 1) for v in d.bbox), round(float(d.score), 3)]
@@ -352,7 +352,7 @@ class MultiCameraPipeline:
 
 
 LIVE_PRODUCT_IMGSZ, LIVE_PRODUCT_CONF = 1280, 0.1
-"""실시간에 찾는 상품 상자의 탐지 설정 — 녹화본 기록을 만들 때와 같게 (scripts/product_overview_items.py 의 --imgsz · --conf 기본값)."""
+"""실시간에 찾는 상품 상자의 탐지 설정 — 녹화본 기록을 만들 때와 같게 (scripts/products/product_overview_items.py 의 --imgsz · --conf 기본값)."""
 
 
 def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, build_tracker, build_embedder,
@@ -391,10 +391,6 @@ def build_multicam(config: AppConfig, out_dir: str | Path, *, build_detector, bu
     if ignore:
         ov_detector = MaskedDetector(ov_detector, ignore)
     ov_registry = registry(overview_cam)
-    inside = set(config.risk.inside_zones)
-    if inside and hasattr(ov_registry, "set_promote_check"):
-        # 임시 신원은 발이 매장 안 바닥(선반 앞·계산대·통로)에 있어야 정식이 된다 — 손님 조건(C-20)과 같은 기준
-        ov_registry.set_promote_check(lambda bbox: any(h.zone in inside for h in floor_zones.evaluate(bbox)))
     overview = CameraWorker(overview_cam.name, ov_detector, build_tracker(config.tracker), ov_registry, floor_zones)
 
     detail = None

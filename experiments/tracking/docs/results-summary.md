@@ -196,9 +196,9 @@ T08(결제한 뒤 다른 물건을 훔침)도 같은 이유 — 규칙상으로�
 ```bash
 cd experiments/tracking
 # 매장 영상 일괄 평가 (영상은 저장소 밖 ../../source/)
-python scripts/store_eval.py run          # 영상마다 실행·기록 (CPU 로 영상당 1~2분)
-python scripts/store_eval.py judge        # 저장된 기록으로 판정만 (몇 초)
-python scripts/store_eval.py judge --no-shelf   # 진단: 선반 판단 없이
+python scripts/legacy/store_eval.py run          # 영상마다 실행·기록 (CPU 로 영상당 1~2분)
+python scripts/legacy/store_eval.py judge        # 저장된 기록으로 판정만 (몇 초)
+python scripts/legacy/store_eval.py judge --no-shelf   # 진단: 선반 판단 없이
 # 한 편을 상황판으로 보기
 python run_tracking.py --source ../../source/T01.mp4 --zones zones/store01_T01.yaml \
     --shelf "shelf1=0.000,0.698,0.412,0.890@shelf" --pay-by-dwell --show

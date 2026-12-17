@@ -252,11 +252,11 @@ def _norm(points) -> list[list[float]]:
 
 def moved_detail(base: dict, h: np.ndarray) -> dict:
     """진열대 카메라 구역(선반 상자 · 레인)을 그날 화면으로 옮긴다 (h = 그날 화면 → 기준 화면). 기본 구역 파일과 같은 꼴."""
-    import shoot3_eval as E
+    import clip_inputs as E
 
     out = json.loads(json.dumps(base))
     for s in out.get("shelves", []):
-        # 네 모서리(quad)를 함께 남긴다 — 실행할 때 한 번 더 옮기는데, 반듯한 상자를 다시 옮기면 상자가 커진다 (shoot3_eval.pair_detail)
+        # 네 모서리(quad)를 함께 남긴다 — 실행할 때 한 번 더 옮기는데, 반듯한 상자를 다시 옮기면 상자가 커진다 (clip_inputs.pair_detail)
         quad = E._to_clip(s.pop("quad", None) or E._rect_points(s["box"]), h, SIZE)
         s["quad"] = [[round(float(x), 6), round(float(y), 6)] for x, y in quad]
         s["box"] = E._box(quad)
@@ -269,7 +269,7 @@ def moved_detail(base: dict, h: np.ndarray) -> dict:
 def build_zones(base_dir: Path, out_dir: Path, overview: CameraSetup, detail: CameraSetup, lanes: Path | None = None) -> Path:
     """그 회차의 구역 폴더(base_dir)에서 그날 자리의 구역 폴더(out_dir)를 만든다 — 기본 구역 폴더와 같은 꼴이라
     실행할 때 영상마다 맞추기(make_pair_zones)의 바탕이 된다."""
-    import shoot3_eval as E
+    import clip_inputs as E
 
     base_dir, out_dir = Path(base_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -566,7 +566,7 @@ def _floor_map(camera: str, marks, floor_cm):
 def propose(base_dir: Path, hs: dict | None = None) -> dict:
     """그 회차의 구역을 그날 화면 위의 처음 그림으로 — {floor_zones: 화면 다각형, detail: 선반 네 모서리 · 레인}.
     hs[카메라] = 그날 화면 → 그 회차 기준 화면 (맞추기). None 이면 같은 화면 비율 자리에 그대로 둔다 (사람이 끌어 맞춘다)."""
-    import shoot3_eval as E
+    import clip_inputs as E
     from src.zones.floor import FloorMap
 
     hs = hs or {}
@@ -669,7 +669,7 @@ def day_zones(out_dir: Path, marks: dict, floor_cm, floor_zones: list, detail: d
     """매장에서 잡은 기준으로 그날의 구역 폴더를 쓴다 (기본 구역 폴더와 같은 꼴 — 실행할 때 영상마다 맞추기의 바탕).
     marks[카메라] = 짚은 4점 (그날 화면 픽셀, P1~P4), floor_cm = 그 4점의 바닥 cm, floor_zones = 매장 카메라 화면 다각형(화면 비율),
     detail = {shelves: [{name, zone, quad}], zones: [{name, type, polygon}]} (진열대 카메라 화면 비율)."""
-    import shoot3_eval as E
+    import clip_inputs as E
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

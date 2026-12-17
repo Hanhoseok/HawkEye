@@ -68,7 +68,7 @@ AUC 0.77 (0.5 = 못 가름, 1.0 = 완벽).
 집음은 뻗기 전 빈손·거둔 뒤 물건, 놓음은 그 반대. 스켈레톤에는 물건 정보가 없으므로, 관절로 손 위치를 찾고
 행동 직전·직후 장면의 **손 부분 사진**을 비교한다. 선반이 안 보여도, 두 사람이 있어도 쓸 수 있는 근거다(`limitations.md` D-16).
 
-**방법** (`scripts/retailaction_hands.py`)
+**방법** (`scripts/legacy/retailaction_hands.py`)
 - 행동이 언제 일어났는지는 안다고 두고(정답 시점), **종류**만 가른다. 우리 파이프라인에서는 손 뻗기 감지가 시점을 준다.
 - 어느 손인가: 행동 중 접촉점(정답의 손 닿은 지점)에 가장 가까이 간 손. 접촉점은 손 고르기와 '선반 쪽 자리'에만 쓴다.
 - 특징 모델: **DINOv2-small** (Meta, Apache 2.0, 88MB). 학습하지 않고 특징만 뽑아 작은 분류기(로지스틱 회귀)를 얹는다.
@@ -116,10 +116,10 @@ AUC 0.77 (0.5 = 못 가름, 1.0 = 완벽).
 2차 (손 부분 사진, 특징 추출은 CPU 로 약 17분 — 나눠서 실행):
 
 ```bash
-python scripts/retailaction_hands.py --start 0 --limit 220 --extract-only
-python scripts/retailaction_hands.py --start 220 --limit 215 --extract-only
-python scripts/retailaction_hands.py --start 435 --extract-only
-python scripts/retailaction_hands.py --eval-only
+python scripts/legacy/retailaction_hands.py --start 0 --limit 220 --extract-only
+python scripts/legacy/retailaction_hands.py --start 220 --limit 215 --extract-only
+python scripts/legacy/retailaction_hands.py --start 435 --extract-only
+python scripts/legacy/retailaction_hands.py --eval-only
 ```
 
 1차:
@@ -127,6 +127,6 @@ python scripts/retailaction_hands.py --eval-only
 ```bash
 # 데이터: https://huggingface.co/datasets/standard-cognition/RetailAction 의 data/test.tar 를
 #        data/retailaction/ 에 풀기
-python scripts/retailaction_eval.py --clip-scale                 # 방법 고르기 (짝수 쪽만)
-python scripts/retailaction_eval.py --clip-scale --report-test   # 최종 채점 (홀수 쪽)
+python scripts/legacy/retailaction_eval.py --clip-scale                 # 방법 고르기 (짝수 쪽만)
+python scripts/legacy/retailaction_eval.py --clip-scale --report-test   # 최종 채점 (홀수 쪽)
 ```

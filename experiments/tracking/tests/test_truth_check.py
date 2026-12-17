@@ -1,4 +1,4 @@
-"""정답표 영상 확인표 (scripts/truth_check.py)."""
+"""정답표 영상 확인표 (scripts/diagnose/truth_check.py)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import truth_check as T  # noqa: E402
+from scripts.diagnose import truth_check as T  # noqa: E402
 from label_payments import PaymentLabel  # noqa: E402
 
 PLAN = "정답·인원은 시나리오 표(사용자, 2026-11-20) 기준 — 영상 확인 전"

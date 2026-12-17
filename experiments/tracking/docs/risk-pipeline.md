@@ -294,7 +294,7 @@ cd experiments/app-pos/server && python -m hawkeye_server --port 8000     # 대�
 cd experiments/tracking
 python run_tracking.py --source <영상> --zones <구역> --alert-server http://127.0.0.1:8000
 # 또는 이미 돌린 결과를 다시 보내기 (YOLO 없이)
-python scripts/replay_risk.py --identities <identities.jsonl> --video <영상> --zones <구역> --alert-server http://127.0.0.1:8000
+python scripts/legacy/replay_risk.py --identities <identities.jsonl> --video <영상> --zones <구역> --alert-server http://127.0.0.1:8000
 ```
 
 ## 7. 사용법
@@ -304,7 +304,7 @@ python scripts/replay_risk.py --identities <identities.jsonl> --video <영상> -
 python run_tracking.py --source data/videos/store.mp4 --zones zones/store.yaml --payments payments.csv
 
 # 이미 돌린 결과로 결제·구역·기준만 바꿔 다시 보기 (몇 초)
-python scripts/replay_risk.py --identities outputs/store/identities.jsonl \
+python scripts/legacy/replay_risk.py --identities outputs/store/identities.jsonl \
     --video data/videos/store.mp4 --zones zones/store.yaml --payments payments.csv \
     --merges outputs/store/identity_merges.jsonl
 ```

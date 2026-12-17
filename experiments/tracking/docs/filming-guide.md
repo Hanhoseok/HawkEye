@@ -39,7 +39,7 @@
 
 **답사 때 시험 촬영 1분**: 시험 선반 앞에 우리 카메라를 세우고 1분 찍어 노트북에서 바로 돌린다.
 ```bash
-python scripts/screen_videos.py <시험영상>.mp4 --out outputs/screening/store_test.csv
+python scripts/legacy/screen_videos.py <시험영상>.mp4 --out outputs/screening/store_test.csv
 ```
 '선반물건 좋음'(물건 3개 이상, 32px 이상)과 사람 '좋음'이 나와야 한다. 안 나오면 카메라를 더 가깝게.
 
@@ -175,7 +175,7 @@ python scripts/screen_videos.py <시험영상>.mp4 --out outputs/screening/store
 1. 영상 두기: `data/videos/store/` (카메라 B), `data/videos/store_cctv/` (카메라 A)
 2. 구역 그리기: 보정 장면에서 한 번 — 선반(SHELF), 결제기 앞(CHECKOUT), 출구(EXIT), 문 밖(OUTSIDE) + 시험 선반 영역(`--shelf`)
    ```bash
-   python scripts/export_frame.py data/videos/store/calib_empty.mp4 --frame 100
+   python scripts/legacy/export_frame.py data/videos/store/calib_empty.mp4 --frame 100
    ```
 3. 실행 — 상황판으로 보면서
    ```bash

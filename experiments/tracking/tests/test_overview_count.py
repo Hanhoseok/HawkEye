@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import product_overview_items as po  # noqa: E402
+from scripts.products import product_overview_items as po  # noqa: E402
 from src.core.config import FusionConfig  # noqa: E402
 from src.fusion.cross_view import CrossViewLinker  # noqa: E402
 from src.fusion.overview_count import OverviewCounter, blocked, region_of  # noqa: E402
@@ -225,7 +225,7 @@ def test_judge_waits_for_the_after_count_but_not_forever():
     assert judge._count_ready(8000.0, 8100.0)
 
 
-# ---------------------------------------------------------------------- 방문별로 재 보기 (scripts/product_overview_items.py --visits)
+# ---------------------------------------------------------------------- 방문별로 재 보기 (scripts/products/product_overview_items.py --visits)
 
 def frames_of(plan) -> list:
     out = []

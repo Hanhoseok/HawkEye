@@ -329,21 +329,11 @@ class Customer:
 
     last_bbox: BBox | None = None
 
-    @staticmethod
-    def _acts(takes: list[TakeCandidate]) -> int:
-        """집기 행동 수. 시간이 겹치는 TAKE 후보는 하나로 묶는다."""
-        return len(_group_by_overlap(takes))
-
     @property
     def uncovered_takes(self) -> list[TakeCandidate]:
         """선반 기록이 대신하지 않은 집기 동작 (지켜보지 않는 선반, 또는 선반 기록이 없는 시간)."""
         return [t for t in self.takes
                 if not any(v.covers(t) for v in self.shelf_visits) and not any(h.covers(t) for h in self.held)]
-
-    @property
-    def shelf_net(self) -> int:
-        """선반에서 확인한 순 개수 (가져감 - 되돌려놓음)."""
-        return sum(v.removed - v.added for v in self.shelf_visits)
 
     @property
     def actions(self) -> list[ShelfAction]:

@@ -139,7 +139,7 @@ python -m pytest tests -q
 결과를 track 단위로 요약하려면:
 
 ```bash
-python scripts/analyze_observations.py outputs/observations.jsonl --min-frames 10
+python scripts/legacy/analyze_observations.py outputs/observations.jsonl --min-frames 10
 ```
 
 구간을 지정해 실험할 때 (Phase 3):
@@ -188,7 +188,7 @@ configs/store01_dual_judge.yaml  (있을 때만) 분석 도구의 수치 조정�
 configs/store01_shoot3_judge.yaml  (있을 때만) 같은 것의 3차 촬영 몫 — `dual_eval.py --shoot 3` 과 분석 도구의 3차가 읽는다 (4차는 store01_shoot4_judge.yaml)
 zones/                     카메라별 구역 파일 (SHELF / CHECKOUT / EXIT / OUTSIDE), store01_dual/ 은 카메라 2대(바닥 지도·칸), store01_shoot3/ · store01_shoot4/ 는 3 · 4차 촬영
 src/
-  core/                    types.py(층 사이 형식) · config.py(설정) · protocols.py(인터페이스)
+  core/                    types.py(층 사이 형식) · config.py(설정 칸과 기본값) · profile.py(**최종 판정이 쓰는 규칙 값**) · protocols.py(인터페이스) · boxes.py(상자 겹침 셈)
   inputs/                  영상 읽기, 두 카메라 시차(sync.py), 실시간 입력(live_source.py), 서버에 쌓이는 센서 · 결제 기록 읽기(live_feeds.py), 영상 파일의 소리 읽기(audio_read.py — 결제 소리 · 소리로 시차 맞추기)
   detectors/               ① 사람 탐지(YOLO / YOLO-pose), 선반 물건 탐지기, 사람 아님 영역(masked.py)
   trackers/                ① BoT-SORT / ByteTrack 어댑터, 교체 지점 factory.py
@@ -199,11 +199,14 @@ src/
   fusion/                  ⑦ 두 화면 사람 잇기(cross_view.py), 선반 사건 묶기·센서(shelf_events.py), 합친 판정(judge.py)
   risk/                    ⑤ 손님 장부·결제(customers.py, payments.py), ⑥ 위험 판정(engine.py)
   sinks/                   기록 파일, 결과 영상, 경보 전송(alert_sink.py)
+  replay/                  탐지 · 추적 · 외형 저장분(cache.py) — 영상 없이 관찰 층을 다시 계산한다 (docs/replay-cache.md)
   viz/                     사람 상자, 선반 지도, 상황판
   camera_worker.py         카메라 한 대 몫의 ①~④
   pipeline.py              전체 조립 (카메라 1대)
   multicam.py              전체 조립 (카메라 2대)
-scripts/                   평가·실험 도구 — 아래 표
+scripts/                   맨 위 = 판정 · 실시간 · 세팅 (dual_eval.py · regress.py · live_run.py · live_setup_serve.py …) — 아래 표, scripts/README.md
+  diagnose/ labeling/ products/ legacy/   진단 도구 · 라벨 도구 · 상품 모델 도구 · 카메라 1대와 공개 데이터 단계의 옛 도구
+baselines/                 회귀 검사의 기준 (회차 · 판정 방식별 판정 결과 — scripts/regress.py 가 견준다)
 workbench/                 분석 도구 — 기록을 영상 위에 그려 질문별로 보는 웹 화면 (workbench/README.md)
 training/products/         상품 탐지 학습 폴더 — 다른 컴퓨터에서 이 폴더만으로 학습한다 (training/products/README.md, 그림은 git 제외)
 tests/                     층별 규칙 테스트
@@ -216,7 +219,7 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 
 ### scripts — 쓰임별로
 
-파일은 모두 `scripts/` 한 폴더에 있다. 문서 곳곳의 실행 명령이 이 경로를 쓰고 있어 폴더는 나누지 않고 여기서 분류만 한다.
+`scripts/` 맨 위에는 판정 · 실시간 · 세팅의 실행 파일과 그것들이 함께 쓰는 모듈만 있고, 그 밖의 도구는 용도별 하위 폴더에 있다 (`diagnose/` 진단 · `labeling/` 라벨 · `products/` 상품 모델 · `legacy/` 카메라 1대 · 공개 데이터 단계) — 2026-12-08 후속 106 에서 나눴다. 폴더별 목록과 가져다 쓰는 규칙은 [`scripts/README.md`](scripts/README.md). 아래 표는 쓰임별 분류다 (하위 폴더의 파일은 폴더 이름을 붙여 적었다).
 
 | 쓰임 | 파일 | 한 줄 |
 |---|---|---|
@@ -231,30 +234,33 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | **확인 페이지** | `review_serve.py` | 오판 장면 보기·구역 편집 페이지를 여는 로컬 서버 (내 컴퓨터에서만 열림) |
 | | `review_export.py` · `review_viewer.html` · `review_cases.js` | 오판 장면 보기 — 기록을 다시 판정하며 상자·신원·관절·짝·판정을 원본 영상 위에 그림 |
 | | `zone_editor.py` · `zone_editor.html` | 구역 편집 — 영상 위에서 구역을 고치고 초안으로 38쌍 판정을 돌려 비교한 뒤 적용 |
-| | `review_swapcheck.py` | 두 손님이 겹친 전후로 신원이 뒤바뀌었는지 몸통 색으로 점검 |
-| | `link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` · `hidden` = 같은 표로 직전 짝 가산점 · 가린 발목 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
-| | `floor_check.py` | 3차: 두 카메라의 바닥 지도가 같은 좌표인가 — 타일 줄눈 어긋남(`tiles`) · 같은 사람의 두 카메라 발목 거리(`feet`) |
-| | `identity_hold.py` | 신원 보류(포개진 상자 · 낮은 탐지 점수) · 관절로 가르기 · 건너뛴 번호 다시 판정 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
-| **3 · 4차 촬영 준비** | `shoots.py` | 촬영 회차별 경로 · 값 한 곳 (영상 · 구역 · 라벨 폴더, 바닥 표시, 센서 레인의 상품 종류, 개수를 어느 카메라에서 셀지 · 선반 지도 묶기 값 — 카메라 자리에 맞춘 값) |
-| | `sync_floor.py` · `shoot3_zones.py` · `shoot3_eval.py` | 영상마다 카메라 움직임 맞추기 · 바닥 지도 · 소리로 두 카메라 시차(4차) · 구역을 영상별로 옮기기 (`--shoot 4`) |
-| | `pos_payments.py` | 4차: 결제 로그(`payment-log.csv`)와 센서 로그를 영상별로 갈라 `labels/store01_shoot4/` 에 — 결제 시각은 영상의 결제 소리로 맞춤 |
-| | `log_balance.py` | 센서 로그와 결제 로그만으로 영상마다 '꺼낸 것 - 결제한 것' — 카메라 없이 보는 정답 검산 (정답표와 어긋나는 영상을 알림) |
-| | `count_source_check.py` | 선반 방문의 개수를 어느 카메라에서 가져올지 — 정상(N) 영상에서 선반 지도와 전체 카메라 개수를 정답과 견줌 (카메라를 옮기면 다시) |
-| **1차 매장 영상 (카메라 1대)** | `store_eval.py` | 1차 촬영 40편 일괄 평가: `run` · `judge` |
-| | `transfer_zones.py` · `screen_videos.py` | 카메라가 조금 움직였을 때 구역 옮기기 · 검증 영상 고르기(사람·물건이 얼마나 보이나) |
-| **기록으로 다시 돌리기 (영상 없이)** | `replay_identity.py` · `replay_risk.py` | 저장된 추적 기록으로 신원만 · 신원 기록으로 판정만 다시 |
-| | `identity_calibration.py` · `remap_identities.py` | 신원 판정 방식 비교 · 두 실행 사이 손님 번호 대응표 |
-| **공개 데이터 평가** | `merl_to_labels.py` · `merl_batch.py` · `merl_eval.py` · `merl_feature_check.py` | MERL: 라벨 변환 · 묶어 돌리기 · train/test 평가 · 자세 특징 판별력 |
-| | `retailaction_eval.py` · `retailaction_hands.py` · `eval_takes.py` | RetailAction: 자세만으로 집기 · 손 사진으로 집음/놓음 · 손 뻗기 후보를 라벨과 대조 |
-| **라벨·구역 준비** | `label_actions.py` · `export_frame.py` · `zone_report.py` | 행동 구간 라벨링 · 격자 입힌 장면 저장 · 신원별 구역 체류 집계 |
+| | `legacy/review_swapcheck.py` | 두 손님이 겹친 전후로 신원이 뒤바뀌었는지 몸통 색으로 점검 |
+| | `diagnose/link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` = 같은 표로 직전 짝 가산점 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
+| | `diagnose/floor_check.py` | 3차: 두 카메라의 바닥 지도가 같은 좌표인가 — 타일 줄눈 어긋남(`tiles`) · 같은 사람의 두 카메라 발목 거리(`feet`) |
+| | `diagnose/identity_hold.py` | 신원 보류(포개진 상자) · 관절로 가르기 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
+| **3 · 4차 촬영 준비** | `shoots.py` | 촬영 회차별 경로 · 값 한 곳 (영상 · 구역 · 라벨 폴더 · 기준 기록, 바닥 표시, 센서 레인의 상품 종류, 개수를 어느 카메라에서 셀지 · 선반 지도 묶기 값 — 카메라 자리에 맞춘 값). 판정 규칙 값은 `src/core/profile.py` |
+| | `sync_floor.py` · `lane_zones.py` · `clip_inputs.py` | 영상마다 카메라 움직임 맞추기 · 바닥 지도 · 소리로 두 카메라 시차(4차) · 구역을 영상별로 옮기기 (`--shoot 4`) |
+| | `labeling/pos_payments.py` | 4차: 결제 로그(`payment-log.csv`)와 센서 로그를 영상별로 갈라 `labels/store01_shoot4/` 에 — 결제 시각은 영상의 결제 소리로 맞춤 |
+| | `diagnose/log_balance.py` | 센서 로그와 결제 로그만으로 영상마다 '꺼낸 것 - 결제한 것' — 카메라 없이 보는 정답 검산 (정답표와 어긋나는 영상을 알림) |
+| | `diagnose/count_source_check.py` | 선반 방문의 개수를 어느 카메라에서 가져올지 — 정상(N) 영상에서 선반 지도와 전체 카메라 개수를 정답과 견줌 (카메라를 옮기면 다시) |
+| **1차 매장 영상 (카메라 1대)** | `legacy/store_eval.py` | 1차 촬영 40편 일괄 평가: `run` · `judge` |
+| | `legacy/transfer_zones.py` · `legacy/screen_videos.py` | 카메라가 조금 움직였을 때 구역 옮기기 · 검증 영상 고르기(사람·물건이 얼마나 보이나) |
+| **기록으로 다시 돌리기 (영상 없이)** | `legacy/replay_identity.py` · `legacy/replay_risk.py` | 저장된 추적 기록으로 신원만 · 신원 기록으로 판정만 다시 |
+| | `legacy/identity_calibration.py` · `legacy/remap_identities.py` | 신원 판정 방식 비교 · 두 실행 사이 손님 번호 대응표 |
+| **공개 데이터 평가** | `legacy/merl_to_labels.py` · `legacy/merl_batch.py` · `legacy/merl_eval.py` · `legacy/merl_feature_check.py` | MERL: 라벨 변환 · 묶어 돌리기 · train/test 평가 · 자세 특징 판별력 |
+| | `legacy/retailaction_eval.py` · `legacy/retailaction_hands.py` · `diagnose/eval_takes.py` | RetailAction: 자세만으로 집기 · 손 사진으로 집음/놓음 · 손 뻗기 후보를 라벨과 대조 |
+| **라벨·구역 준비** | `legacy/label_actions.py` · `legacy/export_frame.py` · `legacy/zone_report.py` | 행동 구간 라벨링 · 격자 입힌 장면 저장 · 신원별 구역 체류 집계 |
 | **상품 탐지 데이터 (3차)** | `product_frames.py` | 학습용 장면 고르기(`plan`) · 그림으로 뽑기(`extract`, `--batch 2` 는 상품을 들고 옮기는 구간 — Roboflow 에 올릴 것) · 모아보기(`sheet`) · 찍은 라벨을 YOLO 학습용으로 내보내기(`export`) — 표 · 라벨은 `labels/products_shoot3/`, 그림은 `outputs/` 에만. 라벨은 분석 도구의 '상품 라벨' 화면에서 찍는다 |
-| | `product_shelf_cache.py` | 3차 평가 저장분에서 선반 물건 탐지만 상품 모델로 바꾼 저장분 만들기 — 선반 지도에 상품 모델을 끼워 보는 길 (그 뒤 `dual_eval.py replay`) |
-| | `product_overview_items.py` | 전체 카메라(angle1) 영상에서도 상품을 찾아 기록에 남기기 — 분석 도구가 전체 카메라 화면에 상품 상자를 그린다 (기본 판정에는 안 씀 — `fusion.overview_count` 를 켜면 선반 방문의 개수에 쓴다). `--report` 로 사람 정답과 견줘 세고, `--count` 로 전체 카메라의 종류별 개수(처음 - 끝)를 꺼냄 정답 · 선반 지도와 견준다. `--visits` 로 선반 방문마다 개수 변화를 세어 정답과 견준다 (판정의 `fusion.overview_count` 와 같은 세기 — `src/fusion/overview_count.py`) |
-| | `product_shelf_report.py` | 선반 지도가 센 것을 사람 정답(`takes.csv`)과 견주기 — 개수 · 종류 · 주인, `--judge` 로 판정 점수도 기준과 견줌 |
-| | `product_model_check.py` | 받은 상품 탐지 모델을 이 컴퓨터에서 확인 — '움직인 상품'(주로 손에 든 것)을 몇 개 찾는지 · CPU 에서 한 장에 몇 초인지 · 놓친 것 / 찾은 것 모아보기 → `outputs/` |
-| | `product_coco.py` | Roboflow 로 찍은 데이터셋(COCO, `source/labeling_object/`)을 YOLO 학습용으로 바꾸기 — 영상 단위로 다시 나누고 · 종류 번호를 맞추고 · 카메라를 갈라 이름에 넣는다 → `outputs/products_rf/`. `--publish` 는 그 가운데 라벨 · 목록만(그림 빼고) 학습 폴더 `training/products/dataset/` 으로 낸다 |
-| **추적 분석 (초기 단계)** | `analyze_observations.py` · `detect_id_jumps.py` · `find_crossings.py` | 추적 번호 단위 요약 · 번호가 남에게 옮겨 간 지점 · 두 사람이 겹친 구간 |
-| **시연·시험용** | `shelf_demo.py` · `make_sample_video.py` | 선반 지도 1단계 시연 · 영상 입출력만 확인하는 합성 영상 |
+| | `products/product_shelf_cache.py` | 3차 평가 저장분에서 선반 물건 탐지만 상품 모델로 바꾼 저장분 만들기 — 선반 지도에 상품 모델을 끼워 보는 길 (그 뒤 `dual_eval.py replay`) |
+| | `products/product_overview_items.py` | 전체 카메라(angle1) 영상에서도 상품을 찾아 기록에 남기기 — 분석 도구가 전체 카메라 화면에 상품 상자를 그린다 (기본 판정에는 안 씀 — `fusion.overview_count` 를 켜면 선반 방문의 개수에 쓴다). `--report` 로 사람 정답과 견줘 세고, `--count` 로 전체 카메라의 종류별 개수(처음 - 끝)를 꺼냄 정답 · 선반 지도와 견준다. `--visits` 로 선반 방문마다 개수 변화를 세어 정답과 견준다 (판정의 `fusion.overview_count` 와 같은 세기 — `src/fusion/overview_count.py`) |
+| | `products/product_shelf_report.py` | 선반 지도가 센 것을 사람 정답(`takes.csv`)과 견주기 — 개수 · 종류 · 주인, `--judge` 로 판정 점수도 기준과 견줌 |
+| | `products/product_model_check.py` | 받은 상품 탐지 모델을 이 컴퓨터에서 확인 — '움직인 상품'(주로 손에 든 것)을 몇 개 찾는지 · CPU 에서 한 장에 몇 초인지 · 놓친 것 / 찾은 것 모아보기 → `outputs/` |
+| | `products/product_coco.py` | Roboflow 로 찍은 데이터셋(COCO, `source/labeling_object/`)을 YOLO 학습용으로 바꾸기 — 영상 단위로 다시 나누고 · 종류 번호를 맞추고 · 카메라를 갈라 이름에 넣는다 → `outputs/products_rf/`. `--publish` 는 그 가운데 라벨 · 목록만(그림 빼고) 학습 폴더 `training/products/dataset/` 으로 낸다 |
+| **추적 분석 (초기 단계)** | `legacy/analyze_observations.py` · `legacy/detect_id_jumps.py` · `legacy/find_crossings.py` | 추적 번호 단위 요약 · 번호가 남에게 옮겨 간 지점 · 두 사람이 겹친 구간 |
+| **시연·시험용** | `legacy/shelf_demo.py` · `legacy/make_sample_video.py` | 선반 지도 1단계 시연 · 영상 입출력만 확인하는 합성 영상 |
+| **그 밖 (표에 없던 것)** | `labeling/label_takes.py` · `labeling/beep_payments.py` | 선반 행동 정답 라벨링 도구 (3 · 4차) · 삑 소리로 만든 3차 결제 초안 |
+| | `diagnose/confusion_count.py` · `diagnose/eval_lanes3.py` · `diagnose/truth_check.py` | 한 카메라만 사람을 헷갈린 순간 세기 · 레인 그림 비교를 정답과 대조 · 정답표를 영상으로 확인하는 표 |
+| | `legacy/migrate_takes_axis.py` | 3차 정답 시각을 angle1 → angle0 로 옮긴 일회성 도구 |
 
 ---
 
@@ -360,7 +366,7 @@ Phase 3 의 기록 양식은 `docs/phase3-failure-notes.md` 에 만들어 두었
 | 2026-10-07 | 촬영 설계를 실제 무인매장 촬영으로 개편 | 카메라 2대(매장 CCTV 그대로 + 우리 카메라), 시험 선반 한 칸, 손님 카드 16장(★★★ 7장), 매장 결제 기록·CCTV 녹화 받기 | `docs/filming-guide.md` |
 | 2026-10-14 | 선반 물건 탐지를 필요할 때만 + 선반 지도 화면 표시 | Pexels 3편 판정 같음, 4.8 → 10~11 FPS (탐지 58~81% 건너뜀). 화면에 확정 물건·가림·사라진 자리(TAKEN) 표시 | `docs/shelf-map.md` 속도 개선 |
 | 2026-10-14 | 직접 찍은 무인매장 영상 첫 시험 (정상 N01·N01-1 로 설정, 절도 T01·T02 는 설정 그대로 시험) | 정상 2편 CLEAR(결제 연결), T01 HIGH_RISK ✅, **T02 놓침**(선반 유령 '놓음'이 집기를 지움). 영상 끝 규칙·구역 옮기기 도구 추가 | `docs/store-test.md` |
-| 2026-10-14 | 같은 매장 40편 평가 — 정상 13편으로 보정·고정, 절도 10·복합 정상 17편 시험 (`scripts/store_eval.py`) | **절도 4/10, 복합 정상 4/17 (거짓 경보 13)**. 원인: 선반 '그대로'가 진짜 집기를 지움(6), 구경도 머묾으로 경보(11). 선반 없이 손 뻗기만이면 절도 9/10 이지만 거짓 경보는 그대로 | `docs/store-test.md` 2차 |
+| 2026-10-14 | 같은 매장 40편 평가 — 정상 13편으로 보정·고정, 절도 10·복합 정상 17편 시험 (`scripts/legacy/store_eval.py`) | **절도 4/10, 복합 정상 4/17 (거짓 경보 13)**. 원인: 선반 '그대로'가 진짜 집기를 지움(6), 구경도 머묾으로 경보(11). 선반 없이 손 뻗기만이면 절도 9/10 이지만 거짓 경보는 그대로 | `docs/store-test.md` 2차 |
 | 2026-10-14 | 기능별 평가 (C 는 추적용, 결제 = 계산대 체류·선반으로 돌아가면 취소) | 추적: N·T 23/23, C 깨끗 9/17(뒤바뀜 5·쪼개짐 3, 재입장 2/4). 손 뻗기 21/25. 선반 사라짐: 병 8/8·흰 상자 4/10·흰 카드 0/5. 절도 4/10 (선반이 못 보는 물건이면 손 뻗기를 지움) | `docs/store-test.md` 3차 |
 | 2026-11-03 | 카메라 2대 구조 설계(논문 6편 근거)와 1단계 구현 — 카메라 작업자, 바닥 지도 구역, 두 화면 사람 잇기, 칸 그림 비교, 선반 사건 묶기, 가짜 센서, 실시간 입력. 2차 촬영 38쌍 평가 (`scripts/dual_eval.py`) | 정상 11/12 · 절도 6/9 · 복합 정상 15/17, 손님 수 12/38. '매장 안 바닥 1초 = 손님'으로 손님 수 36/38, 절도는 5/9 (T2 는 우연히 맞았던 것) | `docs/multiview-design.md`, `docs/multiview-progress.md` |
 | 2026-11-04 | 재입장·신원 조각 조사 — 카메라별 가장자리 변 + 되살아난 번호 다시 판정. 전체 카메라 관절·팔 뻗기 시험 | 손님 수 36 → **38/38**, 판정 그대로 → 기본 채택. 팔 뻗기는 복합 정상 거짓 경보 4개라 기본 꺼짐 | `docs/multiview-progress.md` 후속 2·3 |
@@ -373,21 +379,21 @@ Phase 3 의 기록 양식은 `docs/phase3-failure-notes.md` 에 만들어 두었
 | 2026-11-10 | 분석 도구 2단계 — 수치 조정(판정 값 16개를 초안으로 바꿔 다시 판정, 정상 영상으로만 맞추고 절도·복합 채점은 잠금, 적용) | 정상 12편 초안 판정 약 4초, 38편 약 6초. 예: 손님 조건 1초 → 0초면 손님 수 38 → 30/38 (시험 뒤 되돌림). `--set risk.inside_seconds` 가 무시되던 것도 고침 | [`workbench/README.md`](workbench/README.md), `docs/multiview-progress.md` 후속 11 |
 | 2026-11-10 | 분석 도구 3단계 — 정답 적기(집음·놓음, 경보가 나야 하는 사람, 두 화면 같은 사람, 결제)와 그 정답으로 채점 | 도구만 만듦 — **정답은 아직 한 편도 적지 않았다.** 적으면 '물건 집기'·'두 화면 같은 사람'에 맞음·틀림이 붙고, 경보가 다른 사람에게 난 것(A-14)이 드러난다 | [`workbench/README.md`](workbench/README.md), `docs/multiview-progress.md` 후속 12 |
 | 2026-11-10 | 분석 도구 4단계 — 새 영상 추가(갤러리에서 두 각도 영상을 올리면 뒤에서 처리해 카드로), 시차를 화면에서 맞추기 | 기존 영상 한 쌍(N1 의 두 파일)을 N13 이라는 새 영상으로 올려 끝까지 돌려 봄: 올리기 → 등록(정답표·추가 기록에 한 줄씩, 있던 줄은 그대로) → 처리 약 3분 20초 → 시차 자동 추정 −100ms(손님 위치 상관 0.78) → 카드 '정상 통과'(원본 N1 과 같은 판정, 집음 1개), 갤러리 묶음 '추가한 영상 1/1' · '2차 촬영 31/38'. 시차를 −67ms 로 고쳐 저장 → manual 로 적히고 다시 판정됨. **시험 뒤 영상·기록·표의 줄을 모두 지웠다 — 지금 추가한 영상은 없다.** 시험 7개 추가, 전체 234 통과 | [`workbench/README.md`](workbench/README.md), `docs/multiview-progress.md` 후속 13 |
-| 2026-11-10 | 두 화면 짝이 자주 끊기는 이유 다시 재기 (`scripts/link_diagnose.py`, 사용자가 분석 도구를 써 보고 지적) | 짝 53%, 끊김 114번. 못 맺은 조각의 92% 가 선반 카메라 위치식(상자 가운데 가로 1차, 오차 약 29cm) 탓. 골반 가로·세로 식은 오차 약 8cm, 짝 유지와 함께 76% — **실험만, 적용 안 함** | `docs/multiview-progress.md` 후속 13-1 |
-| 2026-11-13 | 3차 촬영: 두 화면 짝을 바닥 위 거리로 맺기 (`fusion.position_mode: floor`, `dual_eval.py --shoot 3` 기본) + 바닥 통일 검증 (`scripts/floor_check.py`) | 39쌍에서 짝 94.5 → 99.6%, 끊김 23 → 2번. 두 명 장면에서 맞는 사람과 맺힌 조각 85 → 97%, 다른 사람과 맺힌 조각은 17개 그대로. 바닥 통일: 타일 줄눈 어긋남 중앙 0.5cm, 같은 사람 발목 거리 중앙 4cm · 90% 8cm (메모지 둘레 50cm 안에서만 확인). **판정 점수는 그대로** — 이 컴퓨터에서 만든 기록으로 영상만 26/39 (팀원 기록은 27/39, 기록 차이). 진행 기록 후속 39 |
+| 2026-11-10 | 두 화면 짝이 자주 끊기는 이유 다시 재기 (`scripts/diagnose/link_diagnose.py`, 사용자가 분석 도구를 써 보고 지적) | 짝 53%, 끊김 114번. 못 맺은 조각의 92% 가 선반 카메라 위치식(상자 가운데 가로 1차, 오차 약 29cm) 탓. 골반 가로·세로 식은 오차 약 8cm, 짝 유지와 함께 76% — **실험만, 적용 안 함** | `docs/multiview-progress.md` 후속 13-1 |
+| 2026-11-13 | 3차 촬영: 두 화면 짝을 바닥 위 거리로 맺기 (`fusion.position_mode: floor`, `dual_eval.py --shoot 3` 기본) + 바닥 통일 검증 (`scripts/diagnose/floor_check.py`) | 39쌍에서 짝 94.5 → 99.6%, 끊김 23 → 2번. 두 명 장면에서 맞는 사람과 맺힌 조각 85 → 97%, 다른 사람과 맺힌 조각은 17개 그대로. 바닥 통일: 타일 줄눈 어긋남 중앙 0.5cm, 같은 사람 발목 거리 중앙 4cm · 90% 8cm (메모지 둘레 50cm 안에서만 확인). **판정 점수는 그대로** — 이 컴퓨터에서 만든 기록으로 영상만 26/39 (팀원 기록은 27/39, 기록 차이). 진행 기록 후속 39 |
 | 2026-11-13 | 분석 도구가 3차 촬영 영상도 봄 — 촬영 회차 고르기, 실제 장면 시각, 바닥 지도, 회차별 수치 조정·정답·시차 | 3차 39장 영상만 26/39 (이 컴퓨터 기록, `dual_eval.py --shoot 3 judge` 와 같음), 2차 31/38 그대로. 3차 정답은 아직 안 적음 | `docs/multiview-progress.md` 후속 40 |
 | 2026-11-13 | 3차: 가짜 사람 상자를 두 화면 짝 후보에서 빼기 (`fusion.link_customers_only`, `dual_eval.py --shoot 3` 기본) — 손님으로 센 신원이거나 그 조각에 발목이 매장 안 바닥에 보인 신원만 후보 | 39쌍(이 컴퓨터 기록)에서 손님 아닌 번호와 맺힌 3조각 → 0, 짝 바뀜 13 → 7번, 짝 99.6 → 99.7%, 판정 26/39 그대로. 2차는 문 앞 손님의 짝 6조각을 잃어 안 켬(31/38 그대로) | `docs/multiview-progress.md` 후속 43 |
 | 2026-11-14 | 남은 두 화면 짝 문제 가르기 + 직전 짝 가산점은 바로 앞 조각의 짝에게만 (`fusion.keep_bonus_recent_only`, 2·3차 기본) | 3차에 남은 짝 바뀜 7번 · 의심 조각 대부분은 짝짓기가 아니라 전체 카메라 번호(겹칠 때 서로 바뀜 C20, 가린 뒤 새 번호 C03·C14, 0.1~0.3초 뒤섞임). 짝짓기 탓 2조각 중 1조각 고침. 가린 상자의 발목 안 믿기는 해 보고 버림. 판정 3차 26/39 · 2차 31/38 그대로 | `docs/multiview-progress.md` 후속 44 |
-| 2026-11-14 | 신원 보류 두 가지 시험 (`identity.nested_hold_overlap` · `identity.min_identity_score`, 둘 다 꺼 둠) + 이 컴퓨터의 2·3차 기록을 저장분과 함께 다시 만듦 (`scripts/identity_hold.py`) | 새 기록은 기준과 같음(3차 28·29·29·29 / 39, 2차 32·32 / 38). 포개진 상자 보류: 3차 판정 그대로 · 손님 수 38 → 39/39(C03) · 손님 아닌 번호와 맺힌 짝 3 → 0, 그러나 2차 C15 에서 포개 선 두 사람을 한 신원으로 합쳐 틀림(0.7 이하, 0.9 는 무사). 낮은 점수 보류: 3차 정상 영상에서 신원이 붙은 줄 −9%(0.4) · C14 손님 수 틀림, 2차는 무해. 정상 영상이 한 명뿐이라 기준을 N 으로 못 정함 | `docs/multiview-progress.md` 후속 45 |
+| 2026-11-14 | 신원 보류 두 가지 시험 (`identity.nested_hold_overlap` · `identity.min_identity_score`, 둘 다 꺼 둠) + 이 컴퓨터의 2·3차 기록을 저장분과 함께 다시 만듦 (`scripts/diagnose/identity_hold.py`) | 새 기록은 기준과 같음(3차 28·29·29·29 / 39, 2차 32·32 / 38). 포개진 상자 보류: 3차 판정 그대로 · 손님 수 38 → 39/39(C03) · 손님 아닌 번호와 맺힌 짝 3 → 0, 그러나 2차 C15 에서 포개 선 두 사람을 한 신원으로 합쳐 틀림(0.7 이하, 0.9 는 무사). 낮은 점수 보류: 3차 정상 영상에서 신원이 붙은 줄 −9%(0.4) · C14 손님 수 틀림, 2차는 무해. 정상 영상이 한 명뿐이라 기준을 N 으로 못 정함 | `docs/multiview-progress.md` 후속 45 |
 | 2026-11-14 | 포개진 두 상자를 관절로 가르기 (`identity.nested_pose_gap`) — 공통 관절 거리(중앙값 ÷ 작은 상자 폭)가 0.5 를 넘으면 다른 사람으로 보고 보류하지 않음. `dual_eval.py --shoot 3` 기본으로 켬(포개짐 0.7 · 관절 0.5) | 기준은 3차 정상 영상에서: 같은 사람의 두 상자 0.05~0.17, 다른 상자 0.91 이상. 2차 C15 가 더는 안 틀려짐(2차 32·32 · 38/38 그대로), 3차 판정 28·29·29·29 그대로 · **손님 수 38 → 39/39** · 짝 바뀜 8 → 6 · 손님 아닌 번호와 맺힌 짝 3 → 0. 2차는 이득이 없어 안 켬. 공통 관절이 없으면 여전히 포개짐만으로 판단 | `docs/multiview-progress.md` 후속 46 |
-| 2026-11-21 | 4차 촬영(42편)을 실제 결제 로그 + 센서 로그로 판정 — 회차 값 한 곳에(`scripts/shoots.py`), 소리로 시차 맞추기, 결제 로그 나누기(`scripts/pos_payments.py`), 센서와 카메라를 종류별로 합치기, 일부만 결제 = 경보 · 남는 결제 메우기, 선반 지도 윗변 묶기(4차만), 겹친 상자에 붙은 번호 버리기 | 4차 센서 + 결제 **40 / 42** (기록 `outputs/dual_eval_shoot4`, 정답 초안, 절도 9/9), 3차 센서 + 결제 31 → 37 / 39 (기록 `outputs/dual_eval_shoot3_prod`) | `docs/multiview-progress.md` 후속 61 |
+| 2026-11-21 | 4차 촬영(42편)을 실제 결제 로그 + 센서 로그로 판정 — 회차 값 한 곳에(`scripts/shoots.py`), 소리로 시차 맞추기, 결제 로그 나누기(`scripts/labeling/pos_payments.py`), 센서와 카메라를 종류별로 합치기, 일부만 결제 = 경보 · 남는 결제 메우기, 선반 지도 윗변 묶기(4차만), 겹친 상자에 붙은 번호 버리기 | 4차 센서 + 결제 **40 / 42** (기록 `outputs/dual_eval_shoot4`, 정답 초안, 절도 9/9), 3차 센서 + 결제 31 → 37 / 39 (기록 `outputs/dual_eval_shoot3_prod`) | `docs/multiview-progress.md` 후속 61 |
 | 2026-11-23 | 두 카메라 보완 1단계 — 전체 카메라가 두 사람을 헷갈린 구간은 선반 카메라로 정한다 (`fusion.swap_since_confusion`) | 4차 C05 · C06 의 물건 주인이 바로잡힘. 4차 영상만 · 센서만 37 → 38, 센서 + 결제 40 그대로, 2 · 3차 그대로 | `docs/multiview-progress.md` 후속 66 ~ 68 |
 | 2026-11-23 | 두 카메라 보완 2단계 — 전체 카메라에서 합쳐졌던 상자가 다시 생긴 순간 선반 카메라의 앞뒤 순서로 번호를 정한다 (`fusion.swap_ask_detail`) | 4차 C05 를 1.8초 일찍, C06 의 두 번 바뀜을 새로 봄. 판정 · 점수는 세 회차 그대로 | `docs/multiview-progress.md` 후속 69 |
 | 2026-11-23 | 물건 단위 장부 — 손님끼리 건넨 물건은 든 손님의 것으로 세고, 결제 안 된 채 나가면 든 손님이 경보 · 건넨 손님은 확인 필요 (`fusion.handover`) | 4차 T09 · 3차 T09 의 경보가 받은 손님에게 감. 3차 영상만 · 센서 32 → 33 / 39, 나머지 그대로 | `docs/multiview-progress.md` 후속 70 |
 | 2026-11-23 | 주인을 정한 선반 방문도, 전체 카메라가 다른 손님이 그 상품을 먼저 든 것을 봤으면 그 손님 몫으로 나눈다 (`fusion.holder_over_owner`) | 4차 C12 의 '집음 2개'가 1개 · 1개로, 잘못 적힌 건넴 0번. 점수 그대로 | `docs/multiview-progress.md` 후속 71 |
 | 2026-11-24 | 손에 든 것을 사람 · 종류마다 한 번이 아니라 든 구간마다 따진다 — 선반 앞에서 시작하지 않은 든 구간은 버린다 (`fusion.hold_per_run`) | 들어오는 길에 잘못 읽힌 든 것(4차 16편)이 뒤의 진짜 든 것을 안 막는다. 새로 센 것 10건 중 9건 맞음. 판정 · 점수 그대로 | `docs/multiview-progress.md` 후속 72 |
 | 2026-11-25 | 손에 든 것을 물건 단위로 센다 — 상품 상자를 장면마다 이어 따라가 선반에서 나온 것만 +1, 선반에 도로 놓으면 −1, 종류는 가장 많이 읽힌 것 (`fusion.item_tracks`, `src/fusion/item_tracks.py`) | 사용자 제안: 개수와 종류를 가른다 · 자리로 거르는 임시방편이 아니라 일관된 기준. 문 옆 유리 스티커 · 손님 소지품 · 한 물건의 두 종류가 한 기준으로 빠진다. 4차 결제 로그 38 → 40 / 42, 나머지 그대로 | `docs/multiview-progress.md` 후속 73 |
-| 2026-11-26 | 선반 카메라도 손에 든 것을 물건 단위로 센다 — 선반 카메라의 모든 장면에서 상품 상자를 뽑아 (`scripts/product_overview_items.py --camera angle0`) 전체 카메라와 같은 기준으로 따라가고, 두 카메라가 장부 하나를 쓴다 (`fusion.item_tracks_detail`). '선반에 있다' = 물건이 놓여 있던 자리와 겹침 | 사용자 제안: 전체 카메라만으로 손에 든 것을 판단하기에는 불안정하다. 판정 · 최종 개수는 그대로. 정답보다 적게 알던 시간이 3차 59.3 → 43.2초, 4차 53.9 → 48.5초 (4차 선반 카메라는 손님을 등 뒤에서 봐 이득이 없다) | `docs/multiview-progress.md` 후속 74 |
+| 2026-11-26 | 선반 카메라도 손에 든 것을 물건 단위로 센다 — 선반 카메라의 모든 장면에서 상품 상자를 뽑아 (`scripts/products/product_overview_items.py --camera angle0`) 전체 카메라와 같은 기준으로 따라가고, 두 카메라가 장부 하나를 쓴다 (`fusion.item_tracks_detail`). '선반에 있다' = 물건이 놓여 있던 자리와 겹침 | 사용자 제안: 전체 카메라만으로 손에 든 것을 판단하기에는 불안정하다. 판정 · 최종 개수는 그대로. 정답보다 적게 알던 시간이 3차 59.3 → 43.2초, 4차 53.9 → 48.5초 (4차 선반 카메라는 손님을 등 뒤에서 봐 이득이 없다) | `docs/multiview-progress.md` 후속 74 |
 | 2026-11-26 | 4차 여덟 편(N03 · N04 · N05 · N08-2 · T02 · T04 · T05 · T08)에서 손에 든 것 세기가 틀리는 이유를 코드 규칙과 모델 · 보이는 것의 한계로 갈라 적음. 정답 없이 오류를 아는 법 문헌 정리 (`docs/self-check-literature.md`). 코드는 안 고침 | 사용자 요청. 찾은 것: '놓음'을 한 장면으로 읽음 · 줄이 진열 상자로 건너뜀 · 나란히 든 둘째 물건 버림 · 센서와 선반 지도가 갈릴 때 늘 맞는 규칙 없음 (한계 D-33 · D-34 · E-17 · F-10) | `docs/multiview-progress.md` 후속 75 |
 | 2026-11-26 | 든 물건의 '놓음' = 선반 밖에서 본 뒤에 선반 자리에 5장면 (`src/fusion/item_tracks.py`) — 집기 전의 장면은 안 친다 | 집은 뒤 한 장면만 진열 자리와 겹쳐도 놓음이 됐다 (4차 N05). 판정 · 최종 개수 그대로, 정답보다 적게 안 시간 4차 48.5 → 42.3초 · 3차 43.2 → 36.9초 | `docs/multiview-progress.md` 후속 76 |
 | 2026-11-26 | 든 물건 옆에 나타난 상자는 서로 품을 때만 한 물건 (`src/fusion/item_tracks.py` `NESTED`) — 나란히 든 둘째 물건을 센다 | '바로 옆이면 붙은 상자'로 버려 둘째 물건을 방문이 끝날 때까지 못 셌다 (4차 N04 · N05 · N08-2 · T04 · T08). 판정 · 최종 개수 그대로, 정답보다 적게 안 시간 4차 42.3 → 17.8초. 3차 N11 한 편은 나빠짐 (한계 D-35) | `docs/multiview-progress.md` 후속 77 |

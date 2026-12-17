@@ -89,7 +89,7 @@ class JsonlTail:
 def sensor_event(row: dict, start_s: float, delay_s: float = 0.0,
                  lanes: tuple[str, ...] | None = None, last: dict[str, int] | None = None) -> SensorEvent | None:
     """센서 기록 한 줄 → SensorEvent (개수 단위). 중계본({"sent", "data": …})과 shelf_monitor 원본을 다 받는다.
-    ADD · REMOVE 만 (RESYNC 는 개수 변화 0 — 녹화본 판정 shoot3_eval.load_sensor 와 같다).
+    ADD · REMOVE 만 (RESYNC 는 개수 변화 0 — 녹화본 판정 clip_inputs.load_sensor 와 같다).
 
     last (레인 → 앞 기록의 뒤 개수) 를 주면 기록을 이어 읽는다 (후속 96, 녹화본과 같은 규칙): 이 기록의 앞 개수가 그 레인 앞 기록의
     뒤 개수와 다르면 개수 변화 = 이 기록의 뒤 개수 − 앞 기록의 뒤 개수. 방향이 뒤집히거나 0 이 되면 적힌 그대로. last 는 판정에 안 넣는

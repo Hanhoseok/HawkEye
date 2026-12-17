@@ -116,10 +116,10 @@ python workbench/server.py                  # http://127.0.0.1:8770/ → '상품
 3. **형식이 COCO 다.** ultralytics 는 YOLO 형식(`cls cx cy w h`)을 읽는다. → 바꿔야 한다.
 4. **카메라 표시가 없다.** 점수를 카메라별로 따로 내려면 그림마다 카메라를 붙여야 한다.
 
-### 바꾼 것 (2026-11-17, `scripts/product_coco.py`)
+### 바꾼 것 (2026-11-17, `scripts/products/product_coco.py`)
 
 ```
-python scripts/product_coco.py      # source/labeling_object → outputs/products_rf/ (data.yaml · images · labels · 목록 · frames.csv)
+python scripts/products/product_coco.py      # source/labeling_object → outputs/products_rf/ (data.yaml · images · labels · 목록 · frames.csv)
 ```
 
 위 네 가지를 고쳐 `outputs/products_rf/` 에 냈다 (저장소에는 없다). 그림 이름은 `<영상>_<카메라>_rf<순번>.jpg` — 순번은 Roboflow 가 뽑은 차례이지 영상의 장면 번호가 아니다.
@@ -198,7 +198,7 @@ python scripts/product_coco.py      # source/labeling_object → outputs/product
 1. `outputs/products_shoot3/upload/batch2/` 의 그림을 올린다. 그림 이름은 `<영상>_<카메라>_<장면 번호>.jpg` — 돌아왔을 때 이름만으로 영상 · 카메라 · 나눔을 안다.
 2. 종류 이름은 지금 데이터셋과 같게: `apple soda` · `cantata` · `donggwaru`.
 3. Roboflow 의 나눔(train · valid · test)은 무엇으로 두든 상관없다 — 돌아오면 영상 단위로 다시 나눈다.
-4. 내보내기는 지금 것과 같은 COCO 형식. 받은 폴더를 `source/` 에 두면 `scripts/product_coco.py` 로 바꾼다 (**새 이름 규칙은 아직 못 읽는다 — 내보내기가 돌아오면 고친다**).
+4. 내보내기는 지금 것과 같은 COCO 형식. 받은 폴더를 `source/` 에 두면 `scripts/products/product_coco.py` 로 바꾼다 (**새 이름 규칙은 아직 못 읽는다 — 내보내기가 돌아오면 고친다**).
    → 2026-11-19: 내보내기는 이 컴퓨터로 오지 않고 다른 컴퓨터에서 바로 학습에 쓰였다 (그쪽 스크립트 `training/products/results/analysis/build_dataset_v2.py`). 이름 규칙은 `<그림 이름>_jpg.rf.<글자>.jpg` 였다 (그 스크립트에 적힌 것). `product_coco.py` 는 **여전히 못 읽는다.**
 
 약점:
@@ -254,7 +254,7 @@ GitHub 릴리스 `products-model-v2` 에서 `yolov8s_1280_v2.pt`(22.6MB)를 받�
 | 시험: 움직인 상품 | 77 / 99 (선반 카메라 53 / 63 · 전체 카메라 24 / 36) | 77 / 99 (53 / 63 · 24 / 36) |
 | 시험: 늘 그 자리의 상품 | 1,353 / 1,401 | 1,353 / 1,401 |
 
-- **보고값과 같다.** 움직인 상품은 같은 규칙으로 다시 셌다 (`scripts/product_model_check.py`).
+- **보고값과 같다.** 움직인 상품은 같은 규칙으로 다시 셌다 (`scripts/products/product_model_check.py`).
 - **속도: 한 장에 0.8초** (해상도 1280, CPU 8스레드, 한 장씩 — 가운데값 0.79 ~ 0.82초, 느린 쪽 10% 는 0.9 ~ 1.1초). 초당 1.2장쯤이다. 같은 컴퓨터에서 yolov8n 은 0.16초였다 (2026-11-17, 학습 안 한 가중치 · 묶음 8 로 잰 값) — 약 5배.
 - 눈으로 본 것 (시험, 놓친 것 8장 · 찾은 것 8장 모아보기): 찾은 것은 손에 든 병 · 캔에 상자가 맞게 놓였다. 놓친 것은 ① 손에 쥐어 거의 가려진 것 ② 눕혀 든 캔 (윗면만 작은 상자로 잡음) ③ 두 개를 붙여 든 것.
 

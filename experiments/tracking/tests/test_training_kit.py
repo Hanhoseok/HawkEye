@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import check as kit_check  # noqa: E402
 import prepare as kit_prepare  # noqa: E402
-import product_coco as pc  # noqa: E402
+from scripts.products import product_coco as pc  # noqa: E402
 import train as kit_train  # noqa: E402
 
 NAMES = {0: "cantata", 1: "donggwaru", 2: "applecider"}

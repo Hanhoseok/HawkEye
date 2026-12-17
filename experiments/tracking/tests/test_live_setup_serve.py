@@ -98,8 +98,8 @@ def test_day_zones_keep_zones_on_the_picture(tmp_path, cm_kind):
     assert len(load(out / "band_map.yaml")["band_map"]) == 2
     assert load(out / "floor_angle0.yaml")["calibration"]["floor"] == day["calibration"]["floor"]
 
-    import shoot3_eval
-    made = shoot3_eval.make_pair_zones("_base", tmp_path / "pairs", out, hs=(np.eye(3), np.eye(3)))   # 실행할 때 읽는 꼴
+    import clip_inputs
+    made = clip_inputs.make_pair_zones("_base", tmp_path / "pairs", out, hs=(np.eye(3), np.eye(3)))   # 실행할 때 읽는 꼴
     assert load(made / "angle0.yaml")["floor_calibration"]["floor"] == day["calibration"]["floor"]
 
 

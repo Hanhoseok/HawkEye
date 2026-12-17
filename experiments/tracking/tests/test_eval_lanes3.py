@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import eval_lanes3 as E  # noqa: E402
+from scripts.diagnose import eval_lanes3 as E  # noqa: E402
 from src.shelf.slot_diff import SlotDiff, SlotDiffConfig  # noqa: E402
 
 OK = {"A": True}

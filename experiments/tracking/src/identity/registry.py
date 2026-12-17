@@ -37,13 +37,6 @@ ByteTrack 이든 BoT-SORT 든 그대로 동작한다.
 그래서 판정은 즉시 하고, 신원마다 0.5초 간격으로 사진을 계속 모은다. 새로 등록된 신원이
 10장(약 5초)을 모으면 '그 직전에 사라진 사람'과 평균끼리 다시 비교해 같으면 합친다(88%).
 
-## 임시 신원 (identity.tentative_seconds)
-
-새로 등록한 신원은 '임시'로 시작해, 정해진 시간 동안 연속으로 정식 조건(전체 카메라: 발이 매장 안 바닥)을
-채워야 정식 신원이 된다. 임시 신원은 새 track 의 대조 상대·나중에 합치기 상대가 되지 않는다.
-번호는 그대로 내보내므로 뒤 계층은 달라지지 않는다 — 가짜 사람(외투·창밖 행인·문 앞 조각)이 보관함에
-남아 진짜 손님과 맺어지는 길만 막는다 (C-11).
-
 합친 기록은 `merges` 에 남는다. 이미 내보낸 관측의 person_id 는 바뀌지 않으므로,
 뒤 계층(상태·위험 판정)이 이 기록을 받아 두 신원의 이력을 하나로 합쳐야 한다.
 `resolve(person_id)` 가 최종 신원을 알려준다.
@@ -89,11 +82,6 @@ class _Person:
     embedding_count: int = 0
     recent: deque = field(default_factory=lambda: deque(maxlen=3))
     """최근 사진 몇 장. 판정 직전 신원 확인(recent_consistency)에 쓴다."""
-
-    tentative: bool = False
-    """아직 임시 신원인가 (identity.tentative_seconds). 임시면 대조·나중에 합치기 상대가 아니다."""
-    promote_since_ms: float | None = None
-    """정식 조건을 연속으로 채우기 시작한 시각. 조건이 끊기면 None."""
 
     def similarity(self, embedding: np.ndarray) -> float:
         """보관 중인 템플릿 중 가장 닮은 것과의 코사인 유사도 (새 track 즉시 판정용)."""
@@ -151,7 +139,6 @@ class IdentityRegistry:
         self.config = config
         self.embedder = embedder
         self.imgsz = imgsz
-        self._promote_check = None
         self.reset()
 
     def reset(self) -> None:
@@ -166,32 +153,14 @@ class IdentityRegistry:
         "why": "second_box" 가 붙은 것은 포개진 채 태어난 신원을 이어받은 것이다 (_succeed, 후속 105 — similarity 는 태어날 때의 한 장 유사도)"""
         self._next_person_id = 1
         self._min_bbox_px: float | None = None
-        self.promotions: list[dict] = []
-        """임시 → 정식으로 올린 기록. {"person": 신원, "ms": 시각, "since_ms": 조건을 채우기 시작한 시각}"""
         self.holds: list[dict] = []
-        """신원을 주지 않고 보류한 기록. {"track", "ms", "why": "score"(탐지 점수 낮음) | "nested"(신원 있는 상자와 포개짐)}"""
-        self._track_last_bbox: dict[int, tuple] = {}
-        self._prev_frame_ms: float | None = None
-        """바로 앞 장면의 시각. 어떤 track 이 그 장면에 없었으면 '끊겼다 돌아온' 것이다."""
-        self._denied: dict[int, int] = {}
-        """자리를 건너뛴 track -> 그 번호가 갖고 있던 신원. 신원이 다시 정해질 때까지 그 신원에는 번호·위치 가산점을 주지 않는다."""
-        self.jumps: list[dict] = []
-        """끊겼다 돌아오며 자리를 건너뛰어 다시 판정하게 된 기록. {"track", "ms", "person": 갖고 있던 신원, "gap_ms"}"""
+        """신원을 주지 않고 보류한 기록. {"track", "ms", "why": "nested"(신원 있는 상자와 포개짐)}"""
         self._born_in: dict[int, tuple[int, float]] = {}
         """이미 보이는 신원의 상자에 포개진 채 태어난 새 신원 -> (그 신원, 태어날 때 그 신원과의 생김새 유사도). 그 신원이 곧바로 사라져
         돌아오지 않으면 같은 사람으로 합친다 (_succeed, 후속 105)."""
         self.duplicates: list[dict] = []
         """한 장면에 같은 신원을 가진 상자가 둘 이상이라 신원을 내려놓게 한 기록.
         {"track", "ms", "person", "kept": 신원을 지킨 track, "likeness"·"kept_likeness": 그 신원 평균 외형과의 유사도(못 뽑으면 None)}"""
-
-    def set_promote_check(self, check) -> None:
-        """임시 신원을 정식으로 올리는 조건 `check(bbox) -> bool` (예: 발이 매장 안 바닥). None 이면 시간만 본다."""
-        self._promote_check = check
-
-    def is_tentative(self, person_id: int) -> bool:
-        """아직 임시 신원인가 (합쳐진 신원은 최종 신원 기준)."""
-        person = self._people.get(self.resolve(person_id))
-        return person is not None and person.tentative
 
     def resolve(self, person_id: int) -> int:
         """합쳐진 신원이면 최종적으로 남은 신원을 돌려준다."""
@@ -256,10 +225,6 @@ class IdentityRegistry:
         height = obs.bbox[3] - obs.bbox[1]
         return height >= (self._min_bbox_px or 0.0)
 
-    def _confident(self, obs: TrackObservation) -> bool:
-        """탐지 점수가 신원을 정할 만큼 높은가 (identity.min_identity_score, 0 이면 늘 참)."""
-        return obs.score >= self.config.min_identity_score
-
     @staticmethod
     def _nested(a, b) -> float:
         """두 상자가 포개진 정도 = 겹친 넓이 ÷ 작은 상자의 넓이 (0~1)."""
@@ -297,18 +262,6 @@ class IdentityRegistry:
             if gap is not None and gap > cfg.nested_pose_gap:
                 return False
         return True
-
-    def _update_tentative(self, person: _Person, obs: TrackObservation, now_ms: float) -> None:
-        """임시 신원이 정식 조건을 연속으로 tentative_seconds 동안 채웠으면 정식으로 올린다."""
-        ok = self._usable(obs) and (self._promote_check is None or bool(self._promote_check(obs.bbox)))
-        if not ok:
-            person.promote_since_ms = None
-            return
-        if person.promote_since_ms is None:
-            person.promote_since_ms = now_ms
-        if now_ms - person.promote_since_ms >= self.config.tentative_seconds * 1000.0:
-            person.tentative = False
-            self.promotions.append({"person": person.person_id, "ms": now_ms, "since_ms": person.promote_since_ms})
 
     def _active_people(self, now_ms: float) -> list[_Person]:
         """아직 매장 안에 있다고 보는 사람들.
@@ -351,14 +304,11 @@ class IdentityRegistry:
         recheck_ms = cfg.track_gap_recheck_seconds * 1000.0
         revived: dict[int, int] = {}  # 이번 장면에서 다시 판정할 track -> 그 번호가 갖고 있던 신원
         waiting: list[TrackObservation] = []  # 다시 판정해야 하는데 아직 판단할 수 없는 관측 (신원 보류)
-        prev_ms, self._prev_frame_ms = self._prev_frame_ms, frame.pts_ms
         seen_before: dict[int, float] = {}  # track -> 이 장면 전에 마지막으로 보인 시각
         for obs in observations:
             person_id = self._track_to_person.get(obs.track_id)
             last_ms = self._track_last_ms.get(obs.track_id)
-            last_bbox = self._track_last_bbox.get(obs.track_id)
             self._track_last_ms[obs.track_id] = frame.pts_ms
-            self._track_last_bbox[obs.track_id] = obs.bbox
             if last_ms is not None:
                 seen_before[obs.track_id] = last_ms
             long_gap = recheck_ms > 0 and last_ms is not None and frame.pts_ms - last_ms > recheck_ms
@@ -366,27 +316,12 @@ class IdentityRegistry:
             # 번호의 신원을 그냥 물려주지 않고 새 track 처럼 다시 판정한다 (원래 주인은 우대).
             if person_id is not None and long_gap:
                 self._recheck[obs.track_id] = person_id
-            elif (cfg.track_jump_recheck and person_id is not None and last_bbox is not None
-                    and prev_ms is not None and last_ms is not None and last_ms < prev_ms
-                    and self._nested(obs.bbox, last_bbox) <= 0.0):
-                # 짧게 끊겼다 돌아왔는데 끊기기 전 상자와 전혀 겹치지 않는다 — tracker 가 번호를 다른 것에 붙였을 수 있다.
-                # 다시 판정하되, 그 번호의 신원에는 가산점을 주지 않는다 (identity.track_jump_recheck).
-                self._recheck[obs.track_id] = person_id
-                self._denied[obs.track_id] = person_id
-                self.jumps.append({"track": obs.track_id, "ms": frame.pts_ms, "person": person_id, "gap_ms": frame.pts_ms - last_ms})
             if obs.track_id in self._recheck:
                 at_edge = self._at_edge(obs, frame)
-                if not self._confident(obs):
-                    # 탐지 점수가 낮은 상자 — 사람이 아닐 수 있다. 원래 주인 가산점으로 신원을 되살리지 않고 보류한다.
-                    self._track_to_person.pop(obs.track_id, None)
-                    self.holds.append({"track": obs.track_id, "ms": frame.pts_ms, "why": "score"})
-                    waiting.append(obs)
-                    continue
                 if self._usable(obs) and not at_edge:
                     self._track_to_person.pop(obs.track_id, None)
                     owner = self._recheck.pop(obs.track_id)
-                    if self._denied.get(obs.track_id) != owner:
-                        revived[obs.track_id] = owner
+                    revived[obs.track_id] = owner
                     person_id = None
                 elif not (at_edge and person_id is not None):
                     # 너무 작아 판단할 수 없다 — 확인 못 한 신원을 물려주지 않고 보류한다(새 track 과 같음).
@@ -409,8 +344,6 @@ class IdentityRegistry:
             person.last_seen = frame.index
             person.last_seen_ms = frame.pts_ms
             person.last_bbox = obs.bbox
-            if person.tentative:
-                self._update_tentative(person, obs, frame.pts_ms)
             due = frame.pts_ms - person.last_template_ms >= refresh_ms
             if due and self._usable(obs):
                 refresh.append(obs)
@@ -422,10 +355,7 @@ class IdentityRegistry:
         results = [self._observation(obs, pid) for obs, pid in known]
         results += [self._observation(obs, -1) for obs in waiting]
 
-        for obs in pending:
-            if self._usable(obs) and not self._confident(obs):
-                self.holds.append({"track": obs.track_id, "ms": frame.pts_ms, "why": "score"})
-        usable_pending = [o for o in pending if self._usable(o) and self._confident(o)]
+        usable_pending = [o for o in pending if self._usable(o)]
         visible = [obs for obs, _ in known]  # 이번 장면에 신원이 있는 상자 (포개짐 확인용)
         embeddings = self._embed(frame, refresh + usable_pending)
         cursor = 0
@@ -446,8 +376,8 @@ class IdentityRegistry:
 
         # 2) 새로 생긴 track 에 신원을 배정
         for obs in pending:
-            if not self._usable(obs) or not self._confident(obs):
-                # 너무 작거나 탐지 점수가 낮아 신원을 판단할 수 없다. 배정을 보류하고 다음 프레임에 다시 시도한다.
+            if not self._usable(obs):
+                # 너무 작아 신원을 판단할 수 없다. 배정을 보류하고 다음 프레임에 다시 시도한다.
                 results.append(self._observation(obs, -1))
                 continue
 
@@ -461,7 +391,6 @@ class IdentityRegistry:
             else:
                 person_id, similarity, stitched = self._match(
                     emb, obs.bbox, frame.pts_ms, occupied, favored=revived.get(obs.track_id),
-                    denied=self._denied.get(obs.track_id),
                 )
 
             if person_id is None and cfg.nested_hold_overlap > 0 and any(
@@ -489,7 +418,6 @@ class IdentityRegistry:
                     last_seen=frame.index,
                     first_seen_ms=frame.pts_ms,
                     last_seen_ms=frame.pts_ms,
-                    tentative=cfg.tentative_seconds > 0,
                 )
                 similarity = None
 
@@ -497,8 +425,6 @@ class IdentityRegistry:
             person.last_seen = frame.index
             person.last_seen_ms = frame.pts_ms
             person.last_bbox = obs.bbox
-            if person.tentative:
-                self._update_tentative(person, obs, frame.pts_ms)
             if emb is not None:
                 person.add_template(emb, obs.bbox[3] - obs.bbox[1], cfg.max_templates)
                 person.add_embedding(emb)
@@ -506,7 +432,6 @@ class IdentityRegistry:
                 grown.append(person)
 
             self._track_to_person[obs.track_id] = person_id
-            self._denied.pop(obs.track_id, None)
             occupied.add(person_id)
             visible.append(obs)
 
@@ -582,15 +507,13 @@ class IdentityRegistry:
         cfg = self.config
         if not cfg.late_merge_enabled or person.embedding_count not in cfg.late_merge_samples:
             return None
-        if person.tentative:
-            return None  # 임시 신원은 합치지 않는다 — 정식이 된 뒤 다음 확인 때 본다
         mean = person.mean
         if mean is None:
             return None
         retire_ms = cfg.retire_after_seconds * 1000.0
         best_id, best_sim = None, cfg.late_merge_threshold
         for other in self._people.values():
-            if other is person or other.mean is None or other.tentative:
+            if other is person or other.mean is None:
                 continue
             overlap_ms = cfg.late_merge_overlap_seconds * 1000.0
             if other.last_seen_ms >= person.first_seen_ms + overlap_ms:
@@ -698,7 +621,6 @@ class IdentityRegistry:
 
     def _match(
         self, query: np.ndarray | None, bbox, now_ms: float, occupied: set[int], favored: int | None = None,
-        denied: int | None = None,
     ) -> tuple[int | None, float | None, bool]:
         """가장 그럴듯한 기존 신원을 찾는다. 없으면 (None, None, False).
 
@@ -713,9 +635,6 @@ class IdentityRegistry:
         favored 는 되살아난 track 이 원래 갖고 있던 신원이다. tracker 가 그 번호를 이어 붙인 것도
         근거이므로 '위치·시간이 맞는 쪽'과 같은 가산점을 준다. 사진 한 장 비교는 같은 사람도 자주 놓쳐서
         (57%) 가산점 없이 다시 판정하면 맞게 이어진 번호까지 새 손님으로 쪼갰다 (2차 촬영 C21).
-
-        denied 는 자리를 건너뛴 track 이 갖고 있던 신원이다(identity.track_jump_recheck). 번호도 위치도 근거가 못 되므로
-        그 신원에는 가산점을 주지 않는다 — 생김새만으로 기준을 넘어야 다시 그 신원이 된다.
         """
         if query is None:
             return None, None, False
@@ -725,10 +644,8 @@ class IdentityRegistry:
         for person in self._active_people(now_ms):
             if person.person_id in occupied:
                 continue
-            if person.tentative and person.person_id != favored:
-                continue  # 임시 신원(가짜 사람일 수 있음)은 대조 상대가 아니다 — 되살아난 번호의 원래 주인만 예외
             sim = person.similarity(query)
-            near = person.person_id == favored or (person.person_id != denied and self._near(person, bbox, now_ms))
+            near = person.person_id == favored or self._near(person, bbox, now_ms)
             effective = sim + (bonus if near else 0.0)
             if effective < cfg.match_threshold:
                 continue
@@ -757,7 +674,4 @@ class IdentityRegistry:
             lines.append(f"이어붙인 track : {merged}건 (tracker 가 쪼갠 것을 신원으로 복원)")
         if self.merges:
             lines.append(f"나중에 합친 신원 : {len(self.merges)}건")
-        if self.config.tentative_seconds > 0:
-            left = sum(1 for p in self._people.values() if p.tentative)
-            lines.append(f"정식으로 올린 신원 : {len(self.promotions)}명, 임시로 끝난 신원 : {left}명")
         return "\n".join(lines)

@@ -241,14 +241,14 @@ def main() -> int:
         if args.device:
             cfg.detector.device = args.device
             cfg.tracker.reid.device = args.device
-        used_lanes = dual_eval.live_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
+        used_lanes = dual_eval.use_inputs(cfg, args.logs, args.logs, lanes)   # 판정 설정과 센서 입력이 같은 레인을 쓴다
         skip = {"angle1": max(0.0, offset), "angle0": max(0.0, -offset)}
         times = {}
-        if args.shoot >= 3:
-            import shoot3_eval
+        if dual_eval.per_clip():
+            import clip_inputs
             video, ref = sync_pair.pair_files(pair, args.shoot)
             for cam, path in (("angle0", video), ("angle1", ref)):
-                times[cam] = shoot3_eval.cached_times(path, dual_eval.OUT / pair / f"times_{cam}.json")
+                times[cam] = clip_inputs.cached_times(path, dual_eval.OUT / pair / f"times_{cam}.json")
         live: dict[str, LiveSource] = {}
 
         def live_source(self, cam, start_s=None):
@@ -270,7 +270,7 @@ def main() -> int:
                                        alert_sink=recording_alerts(cfg, out_root / pair / "alerts.jsonl") if args.alerts else None)
         if fake:
             pipe.on_start.append(fake.start)
-        if args.shoot >= 3:
+        if dual_eval.per_clip():
             pipe.judge.detail_point = dual_eval.detail_point_for(pair)   # judge 단계와 같게 (카메라 움직임 되돌림)
         lag: dict[str, list[float]] = {}
 
