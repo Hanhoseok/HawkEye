@@ -149,6 +149,7 @@
   - 12-08 (후속 106): **구조 정리 1단계** (사용자 '정리 시작', 판정 그대로) — 안 불리는 함수 6개 지움 · 상자 겹침 셈 7곳을 `src/core/boxes.py` 로 · `scripts/` 도구 40개를 `legacy` · `diagnose` · `labeling` · `products` 로. 테스트 1056 통과, 회귀 출력이 후속 105 때와 같음. 남은 것 (한계 G-14): 최종 설정이 `scripts/dual_eval.py` 안 · 설정 195개 · `DualJudge` 1374줄
   - 12-08 (후속 107): **구조 정리 2단계** (사용자 '2단계 시작', 판정 그대로) — 최종 규칙 값을 `scripts/dual_eval.py` 에서 `src/core/profile.py` 로 · 회차 경로를 `scripts/shoots.py` 한 곳으로 (2 ~ 5차) · 회차 번호 견줌 35곳 → `shoots.per_clip()` · `shoot3_eval` → `clip_inputs`, `shoot3_zones` → `lane_zones`. 설정 548 조합이 옮기기 전과 같음, 테스트 1062 통과, 회귀 출력 같음. 안 읽는 설정 칸은 0개였다 — 남은 것은 늘 켜져 있는 스위치 20개의 '끔' 갈래 (사용자 결정)
   - 12-18 (후속 108): **꺼 둔 실험 스위치 4개 · 옛 비교용 옵션 5개 지움** (사용자 '지우기', 판정 그대로) — `identity.tentative_seconds` · `identity.track_jump_recheck` · `identity.min_identity_score` · `fusion.ankle_hidden_behind` 와 `dual_eval.py` 의 `--before` · `--all-edges` · `--overview-pose` · `--overview-detector` · `--tentative`. `--identity-check` 는 남김 (한계 F-13 을 재는 길). 13개 파일 −443줄 +38줄, 테스트 1044 통과, 설정 432 조합 · 회귀 출력 · 다시 계산한 3 · 4 · 5차 기록이 지우기 전과 같음
+  - 12-18 (후속 109): **구조 정리 3단계** (사용자 '3단계 시작', 판정 그대로 — 2~5차 판정 494건 다름 0). `DualJudge` 한 파일 1403줄 → `src/fusion/judge/` 일별 파일 8개 · `dual_eval` 모듈 값 12개 → `RUN` 한 객체 · 설정 설명글 14칸의 이력 → `docs/config-history.md` · README 를 처음 보는 사람이 읽는 순서로. 남은 것: `DualJudge` 의 상태는 여전히 한 객체 · `RUN` 은 여전히 함께 고쳐 쓰는 값 (한계 G-14).
 
 ## 1-0 · 1-1 (2026-11-03)
 
@@ -7711,3 +7712,82 @@ L1 에서 난 일은 2 다 — 손님 3 의 칸타타가 손님 1 로 옮겨졌�
 
 재는 도구: 스크래치 `cfgdump.py` · `cfgcmp.py` · `dirdiff.py` (후속 107 때의 것이 지워져 다시 씀) — 저장소에 안 넣음.
 바꾼 파일: `src/core/config.py` (953 → 910줄) · `src/identity/registry.py` (763 → 677) · `src/fusion/judge.py` (1418 → 1403) · `src/multicam.py` · `scripts/dual_eval.py` (944 → 914) · `scripts/regress.py` (1줄) · `scripts/review_export.py` · `scripts/diagnose/identity_hold.py` · `scripts/diagnose/link_diagnose.py` · `tests/test_identity_hold.py` · `tests/test_fusion.py` · `tests/test_identity_one_box.py` (옛 `test_identity_jump_single.py`) · `tests/test_identity_tentative.py` (지움) · `README.md` · `docs/architecture.md`.
+
+## 후속 109 — 구조 정리 3단계: `DualJudge` 를 일별 파일로 · 채점 스크립트의 모듈 값을 한 객체로 · 설정 설명글의 이력을 문서로 · README 다시 쓰기 (2026-12-18, 사용자 "3단계 시작", 판정 그대로)
+
+후속 106 의 문제 제기 ("처음 보는 사람이 구조를 이해하지 못한다") 의 마지막 단계다. 판정 규칙은 안 바꾸고 모양만 바꿨다.
+시작하기 전에 사용자에게 한 말: 나누기는 1 · 2단계보다 위험하다 (함수들이 같은 상태를 읽고 쓴다) → 2~5차 판정이 한 줄도 안 달라야 통과.
+
+### 한 일
+
+| 무엇 | 전 | 뒤 |
+|---|---|---|
+| `DualJudge` | `src/fusion/judge.py` 한 파일 1403줄 · 한 클래스에 함수 52개 | `src/fusion/judge/` 파일 8개 (가장 큰 것 347줄). `from src.fusion.judge import DualJudge` 는 그대로 |
+| 채점 스크립트의 실행 값 | `scripts/dual_eval.py` 의 모듈 값 12개 (`SHOOT` · `OUT` · `ZONES` · `LABELS` · `JUDGE_FILE` · `OVERRIDES` · `SENSOR_LANES` · `IDENTITY_CHECK` · `OVERVIEW_IDENTITY` · `LIVE_H` · `LIVE_POINT_H0` · `_PAIR_ZONES`), `global` 문 4곳 | `RunSetup` 한 객체 (`dual_eval.RUN.<칸>`), 칸마다 설명. `global` 문 0곳. 밖에서 읽고 쓰는 15개 파일 · 88곳의 이름을 바꿈 |
+| 설정 설명글 | `src/core/config.py` 911줄, '후속 N' 표시 55곳 | 876줄, 23곳. 긴 14칸의 원문은 `docs/config-history.md` 에 그대로, 코드에는 지금 규칙만 |
+| README | 411줄 — '현재 상태' 가 2026-11-10 (2차 38쌍) 에서 멈춤, 카메라 1대 단계의 실행법이 앞에 있음 | 212줄 — 무엇을 하나 → 지금 상태 (2~5차 점수) → 흐름 → 폴더 → 실행 → 설정 → 문서 → 실험 기록 (표는 그대로). 옛 내용 333줄은 `docs/readme-archive.md`, 스크립트 쓰임 표 40줄은 `scripts/README.md` 로 그대로 옮김 |
+
+### `DualJudge` 를 어떻게 갈랐나
+
+| 파일 | 하는 일 | 제 상태 | 함수 |
+|---|---|---|---|
+| `dual.py` (347줄) | 조립 (`__init__`) · 장면마다 부르는 차례 (`detail_step` · `overview_step` · `finish`) · 매장 카메라 팔 뻗기 | `events` | 7 |
+| `link_points.py` (85) | 두 화면 짝에 넘길 발 자리 · 띠 위치 · 짝 후보 | 없음 | 4 |
+| `swaps.py` (231) | 매장 카메라의 뒤바뀐 번호 되돌리기 | `_store` · `swaps` · `flips` · `asks` · `_merges` · `_boxes` · `watch` · `_closed_seen` | 15 |
+| `release.py` (123) | 손 접촉 · 선반 방문을 기다렸다 넘기기 | `_pending_takes` · `_pending_visits` · `_waiting` · `_open_visits` · `unowned_takes` | 7 |
+| `held.py` (273) | 카메라가 손에 든 것을 본 순간 먼저 세기 | `held` · `_item_rows` · `_item_wait` · `_covered` · `_settled` · `_put_back` | 9 |
+| `sensed.py` (181) | 센서 기록이 온 순간 먼저 세기 | `_sensed` · `_sensor_end` | 8 |
+| `lane_kinds.py` (127) | 그 자리의 상품이 아닌 것이 놓였나 (기록만) | `kind_finds` | 3 |
+| `handover.py` (218) | 손님끼리 건넨 것 | `hand_checks` · `pass_checks` · `_touch` · `_hand_key` | 5 |
+
+- 시작할 때 함수 이름만 보고 어림한 다섯 묶음 (신원 번호 맞추기 · 뒤바뀐 번호 되돌리기 · 두 화면 짝 · 든 상품 세기와 건넴 · 센서) 은 코드를 읽고 일곱으로 바뀌었다:
+  신원 번호 맞추기와 뒤바뀐 번호 되돌리기는 같은 상태 (`_store`) 를 써서 한 파일, 든 것 세기와 건넴은 상태가 달라 두 파일,
+  '기다렸다 넘기기' 와 '자리의 상품 검사' 는 이름으로는 안 보이던 묶음이다.
+- 방식: 한 클래스를 묶음별 클래스 일곱으로 가르고 `DualJudge` 가 모두 물려받는다. **함수 본문은 그대로 옮겼다** —
+  52개 가운데 49개가 원본과 같다 (스크래치 `splitcheck.py`, 설명글 포함 ast 견줌). 다른 셋: `reset` (묶음별 `_reset_*` 여섯으로 나눔),
+  `box_overlap` (`src/core/boxes.py` 의 `overlap` 과 같은 셈이라 그것을 부름), `_standing` (import 경로).
+- 파일마다 맨 위에 '이 파일의 상태' 와 '다른 부분에서 쓰는 것' 을 적었다. `dual.py` 맨 위에 파일 안내와 `overview_step` 의 차례 (바꾸면 판정이 달라진다) 를 적었다.
+- 설명이 없던 상태 셋 (`_settled` · `_pending_takes` · `_pending_visits`) 에 한 줄씩 붙였고, 엉뚱한 값 아래 붙어 있던 설명 둘 (`_sensor_end` · `_waiting` 의 것) 을 제자리로 옮겼다.
+
+### 설정 설명글
+
+- 줄인 14칸: `identity.track_gap_recheck_seconds` · `one_box_per_identity` · `nested_hold_overlap` · `nested_pose_gap`, `fusion.link_customers_only` · `swap_repair` ·
+  `swap_since_confusion` · `swap_ask_detail` · `handover` · `sensor_instant` · `lane_kind_check` · `shelf_kind_check` · `item_tracks` · `item_tracks_detail`.
+- 가른 기준: 지금 규칙 · 조건 · 다른 칸과의 관계는 코드에, 본 사례 (예: 5차 C13) · 잰 숫자 · 전에 쓰던 방식 · 사용자 결정의 말은 문서에. 사용자 결정은 날짜만 코드에 남겼다.
+- 줄이다 찾은 **코드와 안 맞는 설명 둘**을 고쳤다:
+  - "기본 꺼짐, dual_eval.py 에서 켠다" (8곳) — 후속 107 에서 규칙 값이 `src/core/profile.py` 로 갔다 → "회차 규칙 (src/core/profile.py) 이 켠다".
+  - `fusion.item_tracks_detail` 의 "같은 손님의 물건은 본 순서대로 같은 물건" — 후속 86 에서 "두 카메라가 같은 시각에 함께 본 것" 으로 바뀐 규칙인데 설명은 옛 것이었다.
+- 확인: 설명글을 뺀 코드 (ast) 가 전과 같음, 설정 432 조합이 전과 같음.
+
+### 확인
+
+| 확인 | 결과 |
+|---|---|
+| 판정 — 짝마다 통째로 | 스크래치 `judgedump.py`: 2~5차 모든 방식의 짝마다 판정 줄 · 두 화면 짝 기록 · 위험 사건 · 번호 바꿔 읽기 · 든 것 기록 · 손님 장부 · 결제를 떠서 견줌 → **494건 (짝 × 방식: 2차 76 · 3차 78 · 4차 168 · 5차 172) 다름 0**. 나눈 뒤 한 번, 한 객체로 묶은 뒤 한 번 |
+| 설정 값 | `cfgdump.py` 432 조합 — 한 객체로 묶은 뒤 · 설명글을 줄인 뒤 모두 다른 값 0곳 |
+| 테스트 | 1044 통과 · 1 건너뜀 (전과 같음). 테스트 5개 파일은 `dual_eval.OUT` → `dual_eval.RUN.out` 처럼 이름만 바꿈 |
+| 저장된 기록으로 판정 (`regress.py check --strict`, 이 노트북의 기록) | 2 · 3 · 4 · 5차 출력이 후속 108 때와 한 줄도 안 다름 (끝 코드 0 · 1 · 1 · 1 도 같음 — 3 · 4 · 5차는 기준을 후속 98 뒤로 안 고쳐 알려진 차이가 걸린다). 점수: 2차 영상만 31 · 결제 33 /38, 3차 34 · 37 /39, 4차 38 · 센서 38 · 결제 40 · 센서 + 결제 41 /42, 5차 37 · 39 · 35 · 43 /43 |
+| 저장분으로 관찰 층을 다시 계산 (`regress.py check --strict --replay`) | 3 · 4 · 5차. 판정 출력이 저장 기록 때와 같고, 다시 만든 기록 파일이 정리 전 코드로 계산해 둔 폴더 (`outputs/look105_on_shoot<N>`) 와 같음 1014 · 1092 · 1118 개 — 다른 것은 후속 108 때와 같이 `zones/<짝>/angle0.yaml` 의 메모 글 (39 · 42 · 43) 뿐 |
+| 분석 도구 | 띄워서 5차 43/43 · 4차 41/42 · 3차 37/39 · 2차 31/38, 오류 없음. 5차 T03 의 카드를 새 코드로 다시 만들어 (`workbench/data.py --shoot 5 --only T03 --force`) 전 것과 견줌 → 카드 · 짝 데이터 같음. 판정이 안 바뀌어 `VERSION` 은 41 그대로 |
+
+### 약점
+
+- **`DualJudge` 의 상태는 여전히 한 객체에 있다.** 파일은 갈렸지만 묶음끼리 서로의 상태를 읽고 쓴다: `sensed.py` 가 `held` 목록에 센서 줄을 적고 카메라 줄을 고친다,
+  `release.py` 가 `_settled` · `_put_back` (held) 과 `_sensor_end` (sensed) 를 적는다, `handover.py` 가 `_pending_visits` · `_open_visits` (release) 를 읽는다, `swaps.py` 가 `held` 의 주인을 바꾼다.
+  묶음 하나만 떼어 시험하거나 갈아 끼울 수는 없다. 그러려면 묶음 사이에 오가는 것을 정해야 하는데, 그것은 판정 차례를 건드리는 일이라 이번에는 하지 않았다.
+- **`dual_eval.RUN` 은 여전히 한 곳에서 함께 고쳐 쓰는 값이다.** 12개가 하나로 묶였을 뿐, 함수 인자로 넘기지 않는다. 고친 쪽 (`regress.py` · `review_export.py` · `identity_hold.py` · 분석 도구) 이
+  손으로 되돌려 놓는 방식도 그대로다 — 되돌리기를 빠뜨리면 다음 실행이 그 값을 물려받는다. 한 번에 한 회차만 도는 것도 그대로 (분석 도구는 잠금으로 막는다).
+  사용자에게 "하나의 객체로 넘긴다" 고 말했던 것의 절반이다. 인자로 넘기려면 `dual_eval` 의 함수 20여 개와 부르는 곳 80여 곳의 인자가 바뀐다.
+- **옛 이름으로 쓰는 코드는 조용히 틀린다.** `dual_eval.OUT = …` 처럼 옛 이름에 값을 넣으면 오류 없이 새 모듈 값이 생기고 `RUN` 은 안 바뀐다. 저장소 안에는 그런 곳이 없다 (git grep).
+  아직 main 에 안 들어온 브랜치가 옛 이름을 쓰면 병합할 때 고쳐야 한다.
+- **설정 설명글은 123칸 가운데 14칸만 줄였다.** 나머지는 그대로다. 다른 `src` 파일의 '후속 N' 표시 (`profile.py` 32 · `judge/` 24 · `shelf_events.py` 14 · `item_tracks.py` 11 · `customers.py` 10 …) 도 그대로 — 대부분 한 줄 끝의 가리킴이라 두었다.
+- **옮긴 문서는 그때의 글이다.** `docs/config-history.md` 의 원문에는 지금과 다른 옛 규칙이 섞여 있다 (위의 둘 포함). `docs/readme-archive.md` 는 2026-11-10 에 멈춘 상태다. `docs/results-summary.md` 도 11-10 에서 멈춰 있어 README 의 읽는 순서에서 뺐다 (지우지 않음).
+- **README 의 점수표는 손으로 적은 숫자다.** 판정이 바뀌면 같이 고쳐야 한다 (`regress.py check` 의 출력에서 옮겨 적음).
+- 코드의 글은 같은 카메라를 두 이름으로 적는다 (전체 카메라 = 매장 카메라, 선반 카메라 = 진열대 카메라). 통일하지 않고 README 와 `judge/dual.py` 맨 위에 한 줄로 알렸다.
+- 2차는 저장분으로 다시 계산하는 확인을 이번에도 안 했다 (저장된 기록의 판정만 견줌). 이번에 바꾼 것은 판정 층 (`DualJudge`) 과 채점 스크립트이고 관찰 층은 안 건드렸다.
+- 분석 도구는 카드 한 장 (5차 T03) 만 새 코드로 다시 만들어 봤다. 나머지 161장은 전에 만든 것을 읽기만 했다 (판정 견줌 494건이 같아 다시 만들어도 같을 것이지만 돌려 보지는 않았다).
+- 실시간 경로 (`live_run.py` · `live_sim.py`) 는 테스트만 돌았다. 카메라를 붙여 돌려 보지 않았다 — 바뀐 것은 `dual_eval.RUN.zones` · `RUN.overrides` 를 쓰는 4줄이다.
+
+
+재는 도구: 스크래치 `judgedump.py` · `judgecmp.py` (새로) · `splitcheck.py` (새로) · `cfgdump.py` · `cfgcmp.py` · `dirdiff.py` — 저장소에 안 넣음.
+바꾼 파일: `src/fusion/judge.py` → `src/fusion/judge/` (9개) · `src/core/config.py` · `scripts/dual_eval.py` (914 → 924줄) · `scripts/regress.py` · `scripts/review_export.py` · `scripts/live_run.py` · `scripts/live_sim.py` · `scripts/diagnose/` 5개 · `workbench/data.py` · 테스트 5개 · `README.md` · `scripts/README.md` · `workbench/README.md` · `docs/architecture.md` · `docs/shelf-map.md` · 새 문서 `docs/config-history.md` · `docs/readme-archive.md`.
