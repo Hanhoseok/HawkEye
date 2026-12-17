@@ -16,8 +16,8 @@
 
 - **기본 설정** (11-09 채택): 전체 카메라 관절 모델(yolov8n-pose) + 발목 발 점 + 구역 편집 페이지로 실제 자리에 맞춘 구역(외투 큰 상자용 사람 아님 영역 포함),
   카메라별 가장자리 변 + 되살아난 번호 다시 판정 1초, 선반 앞 후보가 한 명이면 외형 0.85 이상으로 잇기. 기본 기록은 `outputs/dual_eval_pose3`.
-- **꺼 둔 것**: 전체 카메라 팔 뻗기(후속 3), 임시 신원(후속 5), 구역 잠깐 벗어남 허용(후속 7).
-  → 11-13~14 에 더해진 꺼 둔 것: 유리 밖 행인·재킷 더미 상자 지우기(후속 30, 되돌림), '집기 동작만' HIGH_RISK 낮추기(후속 32, 적용 안 함), 앞사람에게 가린 상자의 발목 안 믿기(후속 44).
+- **꺼 둔 것**: 전체 카메라 팔 뻗기(후속 3), 임시 신원(후속 5 — 코드는 후속 108 에서 지움), 구역 잠깐 벗어남 허용(후속 7).
+  → 11-13~14 에 더해진 꺼 둔 것: 유리 밖 행인·재킷 더미 상자 지우기(후속 30, 되돌림), '집기 동작만' HIGH_RISK 낮추기(후속 32, 적용 안 함), 앞사람에게 가린 상자의 발목 안 믿기(후속 44 — 코드는 후속 108 에서 지움).
   → 11-14~16 에 더해진 꺼 둔 것: 낮은 탐지 점수 보류(후속 45), 건너뛴 번호 다시 판정(후속 48).
 - **점수** (`truth.csv` 기준): 계산대 체류 = 결제 **31/38** (정상 11/12 · 절도 4/9 · 복합 16/17), 결제 라벨 **30/38**. 손님 수 38/38, 판정 없는 쌍 8.
 - **틀린 쌍**: 체류 C12·N9·T2·T4·T5·T6·T8, 결제 라벨은 여기에 C3 — 쌍별 원인은 후속 8.
@@ -148,6 +148,7 @@
   - 12-08 (후속 105): **포개진 채 태어난 새 신원은, 먼저 있던 신원이 바로 사라지면 그 신원에 합친다** (사용자 '고치기') — 조건: 태어날 때 보이는 신원의 상자에 포개짐 0.7 이상 · 생김새 0.65 이상, 그 신원이 1초 안에 사라져 1초 넘게 안 보임, 둘이 따로 보인 적 없음. 새 수치 없음. 5차 T03: 판정 없음 → '물건 1개, 결제 없음 — 출구 쪽에서 사라짐'. 5차 영상만 37 · 센서 39 · 결제 35 · 센서 + 결제 **43 / 43**, 4차 · 3차 그대로. 먼저 해 본 '생김새가 맞으면 보류' 는 5차 C06 · 3차 C01 이 틀려져 버림 (서로 다른 손님도 생김새 0.66 · 0.75). 테스트 1041. 분석 도구 VERSION 41. 새 한계 C-30
   - 12-08 (후속 106): **구조 정리 1단계** (사용자 '정리 시작', 판정 그대로) — 안 불리는 함수 6개 지움 · 상자 겹침 셈 7곳을 `src/core/boxes.py` 로 · `scripts/` 도구 40개를 `legacy` · `diagnose` · `labeling` · `products` 로. 테스트 1056 통과, 회귀 출력이 후속 105 때와 같음. 남은 것 (한계 G-14): 최종 설정이 `scripts/dual_eval.py` 안 · 설정 195개 · `DualJudge` 1374줄
   - 12-08 (후속 107): **구조 정리 2단계** (사용자 '2단계 시작', 판정 그대로) — 최종 규칙 값을 `scripts/dual_eval.py` 에서 `src/core/profile.py` 로 · 회차 경로를 `scripts/shoots.py` 한 곳으로 (2 ~ 5차) · 회차 번호 견줌 35곳 → `shoots.per_clip()` · `shoot3_eval` → `clip_inputs`, `shoot3_zones` → `lane_zones`. 설정 548 조합이 옮기기 전과 같음, 테스트 1062 통과, 회귀 출력 같음. 안 읽는 설정 칸은 0개였다 — 남은 것은 늘 켜져 있는 스위치 20개의 '끔' 갈래 (사용자 결정)
+  - 12-18 (후속 108): **꺼 둔 실험 스위치 4개 · 옛 비교용 옵션 5개 지움** (사용자 '지우기', 판정 그대로) — `identity.tentative_seconds` · `identity.track_jump_recheck` · `identity.min_identity_score` · `fusion.ankle_hidden_behind` 와 `dual_eval.py` 의 `--before` · `--all-edges` · `--overview-pose` · `--overview-detector` · `--tentative`. `--identity-check` 는 남김 (한계 F-13 을 재는 길). 13개 파일 −443줄 +38줄, 테스트 1044 통과, 설정 432 조합 · 회귀 출력 · 다시 계산한 3 · 4 · 5차 기록이 지우기 전과 같음
 
 ## 1-0 · 1-1 (2026-11-03)
 
@@ -7658,3 +7659,55 @@ L1 에서 난 일은 2 다 — 손님 3 의 칸타타가 손님 1 로 옮겨졌�
 
 재는 도구: 스크래치 `cfgdump.py` (설정 548 조합을 통째로 뜸) · `cfgcmp.py` (견줌) · `audit_cfg.py` (설정 칸마다 읽는 곳 수) · `dirdiff.py` — 저장소에 안 넣음.
 바꾼 파일: `src/core/profile.py` (새 파일) · `scripts/dual_eval.py` · `scripts/shoots.py` · `scripts/clip_inputs.py` (옛 `shoot3_eval.py`) · `scripts/lane_zones.py` (옛 `shoot3_zones.py`) · `scripts/label_payments.py` · `scripts/sync_pair.py` · `scripts/fake_sensor.py` · `scripts/live_run.py` · `scripts/live_sim.py` · `scripts/diagnose/link_diagnose.py` · `workbench/data.py` · 테스트 (`test_profile.py` 새 파일, `test_clip_inputs.py` · `test_lane_zones.py` 이름 바꿈, 불러오는 줄) · `scripts/README.md` · `README.md` · 이름이 적힌 문서 · `docs/limitations.md` · 이 문서.
+
+## 후속 108 — 꺼 둔 실험 스위치 4개 · 옛 비교용 옵션 5개 지우기 (2026-12-18, 사용자 "지우기", 판정 그대로)
+
+후속 107 에서 "사용자 결정을 기다린다" 로 남긴 것. 사용자가 무엇인지 묻고 ("꺼 둔 실험 스위치 4개와 옛 비교용 옵션 6개가 뭔데?") 지우기로 정했다.
+모두 기본 꺼짐이라 최종 판정에 안 쓰였다 — 지워도 판정 · 점수는 그대로다.
+
+### 지운 것
+
+| 지운 것 | 하던 일 | 잰 결과가 있는 곳 | 같이 지운 코드 |
+|---|---|---|---|
+| `identity.tentative_seconds` (임시 신원) | 새 신원을 임시로 두고 매장 안 바닥에 이 시간 있어야 정식으로 올림 | 후속 5 · 5-1 (C11 좋아짐 · C14 나빠짐), 한계 C-11 | `IdentityRegistry` 의 임시 갈래 (`set_promote_check` · `is_tentative` · `_update_tentative` · `promotions`), `multicam.py` 의 정식 조건 넣기, `dual_eval --tentative`, `tests/test_identity_tentative.py` (6개) |
+| `identity.track_jump_recheck` | 짧게 끊겼다 돌아온 번호의 상자가 전 상자와 안 겹치면 신원을 다시 판정 | 후속 47 · 48 (3차 손님 수 39 → 37, 신원 116 → 140), 한계 C-22 | `IdentityRegistry` 의 건너뜀 갈래 (`_denied` · `jumps` · `_track_last_bbox` · `_prev_frame_ms`), `_match` 의 `denied` 인자, `identity_hold.py` 의 `jump`, 테스트 7개 |
+| `identity.min_identity_score` | 탐지 점수가 낮은 상자로는 신원을 안 만듦 | 후속 45 (신원이 붙은 줄 9~22% 줄고 T09 · C05 · C14 가 틀려짐), 한계 C-22 | `IdentityRegistry._confident` 와 '점수' 보류, `identity_hold.py` 의 `score`, 테스트 4개 |
+| `fusion.ankle_hidden_behind` | 앞사람에게 가린 상자는 발목 관절을 안 믿음 | 후속 44 (C15 고쳐지고 C20 늦어짐 — 고친 1 = 늦춘 1), 한계 B-14 | `DualJudge.hidden_behind` · `_link_keypoints`, `link_diagnose.py` 의 `hidden`, 테스트 1개 |
+| `dual_eval.py --before` | 손 접촉 1.0초 뒤 주인 결정 · 다른 손님 손 뻗기는 안 지우던 초기 규칙으로 판정 | 2차 C1 · C12 를 고친 절 | `judge()` 의 `before` 인자 (`regress.py` 가 넘기던 자리도) |
+| `dual_eval.py --all-edges` | 가장자리 규칙을 네 변 모두에 | 한계 C-18 | 모듈 값 `EDGE_SIDES` → `profile.EDGE_SIDES` 를 바로 읽음 |
+| `dual_eval.py --overview-pose` | 매장 카메라 팔 뻗기를 판정에 넣음 | 후속 3, 한계 D-19 | 모듈 값 `OVERVIEW_POSE`. `review_export.py` 의 옛 보기 둘은 `--set fusion.overview_reach_seconds=0.3` 으로 같은 값을 준다 |
+| `dual_eval.py --overview-detector yolo` | 매장 카메라를 관절 없는 탐지 모델로 | 11-08 까지의 기본 | 모듈 값 `OVERVIEW_DETECTOR` → `profile.OVERVIEW_DETECTOR` 를 바로 읽음 |
+| `dual_eval.py --tentative 초` | 위 임시 신원을 매장 카메라에 켬 | 후속 5 | 모듈 값 `TENTATIVE` |
+
+설정 값은 남아 있는 것: `fusion.release_delay_seconds` · `fusion.unchanged_clears_all` (`--before` 가 바꾸던 값 — 분석 도구의 수치 조정이 쓴다), `fusion.overview_reach_seconds` (`--set` 으로 준다).
+
+### 남긴 것 — `--identity-check`
+
+후속 107 에서 이것을 '옛 방식 견줌 옵션' 6개에 넣었는데 잘못 묶은 것이다. 옛 방식이 아니다.
+
+- 실시간 경로 (`multicam.py`) 는 신원 뒤바뀜 확인을 늘 넣고, 채점 (`dual_eval judge`) 은 이 옵션을 줄 때만 넣는다 (점수 체계 유지).
+- 한계 F-13 (🔴, 같은 영상의 판정이 실시간과 채점에서 다를 수 있음) 의 다음 단계가 "4차 42편을 `--identity-check` 로 채점해 달라지는 편을 센다" 다.
+- 팀원의 `scripts/regress.py` 도 같은 옵션을 가진다 (`check --identity-check`, `risk.swap_*` 를 `--set` 할 때의 안내 · 테스트).
+
+사용자에게 6개라고 설명하고 "지우기" 를 받았지만, 설명에 이 사실이 빠져 있었으므로 이 하나는 지우지 않고 보고한다.
+
+### 확인
+
+| 확인 | 결과 |
+|---|---|
+| 설정 값 | 스크래치 `cfgdump.py` 로 2~5차 × 짝 3개 × `--set` 유무 × 적용한 값 파일 유무 × 센서 · 결제 · 레인 = 432 조합을 지우기 전 · 뒤로 떠서 견줌 → 지운 칸 4개 (지우기 전 값 모두 0 · False) 말고 다른 값 0곳 |
+| 테스트 | 1044 통과 · 1 건너뜀 (지우기 전 1062 — 지운 테스트 18개: 임시 신원 6 · 건너뜀 7 · 낮은 점수 4 · 가린 발목 1) |
+| 저장된 기록으로 판정 (`regress.py check --strict`, 이 노트북의 기록) | 2 · 3 · 4 · 5차 출력이 지우기 전과 한 줄도 안 다름. 점수: 2차 영상만 31 · 결제 33 /38, 3차 34 · 37 /39, 4차 38 · 센서 38 · 결제 40 · 센서+결제 41 /42, 5차 37 · 39 · 35 · 43 /43 |
+| 저장분으로 관찰 층을 다시 계산 (`regress.py check --strict --replay`) | 3 · 4 · 5차. 판정 출력이 저장 기록 때와 같고, 다시 만든 기록 파일이 정리 전 코드로 계산해 둔 폴더 (`outputs/look105_on_shoot<N>`) 와 같다 — 3차 1014 · 4차 1092 · 5차 1118 개. 다른 것은 후속 107 때와 같이 `zones/<짝>/angle0.yaml` 의 설명 글자뿐 (39 · 42 · 43 개) |
+| 분석 도구 | 띄워서 5차 43/43 · 4차 41/42 · 3차 37/39, 오류 없음. 판정이 안 바뀌어 `VERSION` 은 41 그대로 |
+
+### 약점
+
+- 지운 네 실험은 같은 코드로 다시 못 돌린다. 잰 수치와 까닭은 위 표의 절에 남아 있다. 다시 하려면 그 절을 보고 새로 짜야 한다.
+- `fusion.ankle_hidden_behind` 는 후속 44 에 "다시 촬영하면 다시 재 보게 남김" 이라고 적었던 것이다. 4 · 5차에서 다시 쟀다는 기록 없이 지웠다 (사용자 '지우기' — 이 사실을 알리고 받은 결정).
+- 2차는 저장분으로 다시 계산하는 확인을 안 했다 (저장된 기록의 판정만 견줌). 신원 계층에서 지운 것은 꺼져 있던 갈래뿐이고 3 · 4 · 5차 124편이 같게 나왔다.
+- 겹쳐 돈 작업: 지우기 전 판정 출력을 뜰 때 먼저 건 작업이 살아 있는 줄 모르고 회차별 작업을 또 걸어 두 작업이 같은 기록 폴더에서 함께 돌았다. 두 출력의 판정 줄은 같았고 (실행마다 붙는 "결과:" 줄만 다름), 지운 뒤에는 한 번씩만 돌렸다.
+- 늘 켜져 있는 스위치 20개의 '끔' 갈래와 3단계 (`DualJudge` 나누기 · 주석의 이력 옮기기 · README) 는 그대로 남아 있다 (한계 G-14).
+
+재는 도구: 스크래치 `cfgdump.py` · `cfgcmp.py` · `dirdiff.py` (후속 107 때의 것이 지워져 다시 씀) — 저장소에 안 넣음.
+바꾼 파일: `src/core/config.py` (953 → 910줄) · `src/identity/registry.py` (763 → 677) · `src/fusion/judge.py` (1418 → 1403) · `src/multicam.py` · `scripts/dual_eval.py` (944 → 914) · `scripts/regress.py` (1줄) · `scripts/review_export.py` · `scripts/diagnose/identity_hold.py` · `scripts/diagnose/link_diagnose.py` · `tests/test_identity_hold.py` · `tests/test_fusion.py` · `tests/test_identity_one_box.py` (옛 `test_identity_jump_single.py`) · `tests/test_identity_tentative.py` (지움) · `README.md` · `docs/architecture.md`.

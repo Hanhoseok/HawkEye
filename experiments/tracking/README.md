@@ -235,9 +235,9 @@ data/videos/, outputs/     입력 영상·결과물 (git 제외)
 | | `review_export.py` · `review_viewer.html` · `review_cases.js` | 오판 장면 보기 — 기록을 다시 판정하며 상자·신원·관절·짝·판정을 원본 영상 위에 그림 |
 | | `zone_editor.py` · `zone_editor.html` | 구역 편집 — 영상 위에서 구역을 고치고 초안으로 38쌍 판정을 돌려 비교한 뒤 적용 |
 | | `legacy/review_swapcheck.py` | 두 손님이 겹친 전후로 신원이 뒤바뀌었는지 몸통 색으로 점검 |
-| | `diagnose/link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` · `hidden` = 같은 표로 직전 짝 가산점 · 가린 발목 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
+| | `diagnose/link_diagnose.py` | 두 화면 짝이 왜 끊기나 — 조각마다 이유(`why`) · 위치값 견주기(`fit`) · 해결 후보 견주기(`try`). `--shoot 3` 은 바닥 위 거리 방식: 허용 거리의 근거(`fit`) · 띠/바닥 견주기(`try`) · 두 명 장면에서 맺은 짝이 맞는 사람인가(`check`). `gate` = 매장 안 바닥을 밟은 신원만 짝 후보로 삼기를 끔/켬으로 견줌(2·3차), `keep` = 같은 표로 직전 짝 가산점 규칙. 기록만 다시 돌리고 아무것도 고치지 않음 |
 | | `diagnose/floor_check.py` | 3차: 두 카메라의 바닥 지도가 같은 좌표인가 — 타일 줄눈 어긋남(`tiles`) · 같은 사람의 두 카메라 발목 거리(`feet`) |
-| | `diagnose/identity_hold.py` | 신원 보류(포개진 상자 · 낮은 탐지 점수) · 관절로 가르기 · 건너뛴 번호 다시 판정 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
+| | `diagnose/identity_hold.py` | 신원 보류(포개진 상자) · 관절로 가르기 · 한 신원 한 상자를 저장분으로 켜고 끄며 견줌 — 기준 후보 한꺼번에(`grid` · `posegrid`) · 한 조합(`try`) · 한 짝의 신원 흐름(`who`) · 두 화면 짝(`links`) · 보류된 상자가 그 뒤 무엇이 됐나(`held`) · 포개진 두 상자의 관절 거리(`gaps`). 저장분(`dual_eval.py run --record-cache`) 필요 |
 | **3 · 4차 촬영 준비** | `shoots.py` | 촬영 회차별 경로 · 값 한 곳 (영상 · 구역 · 라벨 폴더 · 기준 기록, 바닥 표시, 센서 레인의 상품 종류, 개수를 어느 카메라에서 셀지 · 선반 지도 묶기 값 — 카메라 자리에 맞춘 값). 판정 규칙 값은 `src/core/profile.py` |
 | | `sync_floor.py` · `lane_zones.py` · `clip_inputs.py` | 영상마다 카메라 움직임 맞추기 · 바닥 지도 · 소리로 두 카메라 시차(4차) · 구역을 영상별로 옮기기 (`--shoot 4`) |
 | | `labeling/pos_payments.py` | 4차: 결제 로그(`payment-log.csv`)와 센서 로그를 영상별로 갈라 `labels/store01_shoot4/` 에 — 결제 시각은 영상의 결제 소리로 맞춤 |
