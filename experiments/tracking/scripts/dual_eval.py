@@ -70,19 +70,10 @@ _PAIR_ZONES: dict[str, Path] = {}
 PAIR_ERRORS = (KeyError, ValueError, FileNotFoundError)
 """한 짝만 실패로 기록하고 넘어갈 오류 (카메라 맞추기 없음 · 장면 수 불일치 · 파일 없음). 2차는 그대로 멈춘다."""
 
-# 아래는 옛 방식과 견줄 때만 바꾸는 값이다 — 기본값이 최종 판정이다.
 STRIDE = dict(profile.STRIDE)
-EDGE_SIDES = {cam: list(sides) for cam, sides in profile.EDGE_SIDES.items()}
-"""--all-edges 가 네 변 모두로 바꾼다 (한계 C-18 비교용)."""
-OVERVIEW_DETECTOR = profile.OVERVIEW_DETECTOR
-"""--overview-detector yolo = 2026-11-08 까지의 기본 (관절 없음)."""
-OVERVIEW_POSE = False
-"""매장 카메라 팔 뻗기를 판정에 넣음 (--overview-pose, 한계 D-19)."""
 OVERVIEW_IDENTITY: dict = {}
 """매장 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
 매장 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
-TENTATIVE = 0.0
-"""매장 카메라 임시 신원 시간 (--tentative, identity.tentative_seconds, 한계 C-11) — 0 이면 끔."""
 
 
 def per_clip() -> bool:
@@ -307,17 +298,15 @@ def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_
     overrides = OVERRIDES if overrides is _UNSET else overrides
     cfg = deepcopy(base)
     profile.apply_rules(cfg, shoots.site(SHOOT))
-    if OVERVIEW_POSE:
-        cfg.fusion.overview_reach_seconds = 0.3   # 진열대 카메라 손-칸 접촉과 같은 기준에서 시작
     _apply_set(cfg, overrides, early=True)   # 아래에서 이 값을 베껴 쓰는 설정 (진열대 카메라 손 뻗기) 에도 반영되게 먼저 한 번
     video, ref = sync_pair.pair_files(pair, SHOOT)
     zdir = zones_dir(pair)
     cfg.cameras = [
         CameraConfig("angle1", str(ref), "overview", str(zdir / "floor.yaml"), 0.0, STRIDE["angle1"],
-                     OVERVIEW_DETECTOR,
-                     {"edge_sides": EDGE_SIDES["angle1"], "tentative_seconds": TENTATIVE, **OVERVIEW_IDENTITY}),
+                     profile.OVERVIEW_DETECTOR,
+                     {"edge_sides": list(profile.EDGE_SIDES["angle1"]), **OVERVIEW_IDENTITY}),
         CameraConfig("angle0", str(video), "detail", str(zdir / "angle0.yaml"), offset_ms, STRIDE["angle0"], "yolo-pose",
-                     {"edge_sides": EDGE_SIDES["angle0"]}),
+                     {"edge_sides": list(profile.EDGE_SIDES["angle0"])}),
     ]
     cfg.detail_interaction = profile.detail_interaction(cfg.interaction)
     cfg.output.write_video = False   # 평가는 기록만 남긴다
@@ -701,11 +690,8 @@ def check_payment_labels(todo: list[str], path: Path | None = None) -> list[str]
     return drafts
 
 
-def judge(pattern: str | None, use_detail: bool, sensor: bool, label: str = "", before: bool = False,
-          payments: bool = False) -> list[dict]:
+def judge(pattern: str | None, use_detail: bool, sensor: bool, label: str = "", payments: bool = False) -> list[dict]:
     base = AppConfig.load(ROOT / "config.yaml")
-    if before:
-        base.fusion.release_delay_seconds, base.fusion.unchanged_clears_all = 1.0, False
     table = SyncTable.load(LABELS / "sync.csv")
     band = load_band_map()
     truth = load_truth()
@@ -884,38 +870,22 @@ def main() -> int:
     ap.add_argument("--detail-off", action="store_true")
     ap.add_argument("--sensor", action="store_true")
     ap.add_argument("--label", default="")
-    ap.add_argument("--before", action="store_true",
-                    help="C1·C12 를 보고 고치기 전 규칙으로 (손 접촉 1.0초 뒤 주인 결정, 다른 손님 손 뻗기는 안 지움)")
     ap.add_argument("--out", help="기록 폴더 이름 (outputs/ 아래, 기본 dual_eval) — 설정을 바꿔 따로 돌려 비교할 때")
     ap.add_argument("--zones", help="구역 폴더 (floor.yaml·angle0.yaml, 기본 zones/store01_dual) — 구역 편집 페이지의 초안으로 판정할 때")
     ap.add_argument("--set", action="append", default=[], metavar="절.키=값",
                     help="config.yaml 값을 이번 실행만 바꿈, 예: identity.track_gap_recheck_seconds=1.0")
-    ap.add_argument("--overview-pose", action="store_true",
-                    help="'전체 카메라 팔 뻗기'를 판정에 넣음 (기본 끔, D-19). 전체 카메라 관절 모델은 이제 기본")
-    ap.add_argument("--overview-detector", choices=["yolo-pose", "yolo"], default="yolo-pose",
-                    help="전체 카메라 탐지 모델 (run 단계, 기본 yolo-pose — 발목 발 점용). yolo 는 11-08 까지의 기본")
-    ap.add_argument("--all-edges", action="store_true",
-                    help="가장자리 규칙을 네 변 모두에 (늘 잘리는 변을 빼기 전, C-18 비교용)")
-    ap.add_argument("--tentative", type=float, default=0.0, metavar="초",
-                    help="전체 카메라 새 신원을 임시로 두고, 발이 매장 안 바닥에 이만큼 연속으로 있어야 정식으로 (C-11, run 단계)")
     ap.add_argument("--sensor-lanes", help="--sensor: 쓸 레인 쉼표 (기본 그 회차의 믿을 수 있는 레인 — 4차 L1,L2 · 5차 L1,L2,L3)")
     ap.add_argument("--shoot", type=int, choices=shoots.ALL, default=shoots.FIRST_DUAL,
                     help="촬영 회차 (기본 2). 날짜 · 경로는 scripts/shoots.py")
     ap.add_argument("--payments", action="store_true",
                     help="계산대 체류 대신 결제 라벨(<라벨 폴더>/payments.csv, scripts/label_payments.py)을 결제 기록으로")
     args = ap.parse_args()
-    global OUT, OVERRIDES, OVERVIEW_POSE, OVERVIEW_DETECTOR, TENTATIVE, ZONES, IDENTITY_CHECK
+    global OUT, OVERRIDES, ZONES, IDENTITY_CHECK
     set_profile(args.shoot)
     if args.sensor and per_clip() and not shoots.get(args.shoot).sensor:
         ap.error(shoots.NO_SENSOR.format(shoot=args.shoot))
     global SENSOR_LANES
     SENSOR_LANES = tuple(x.strip() for x in args.sensor_lanes.split(",")) if args.sensor_lanes else None
-    OVERVIEW_POSE = args.overview_pose
-    OVERVIEW_DETECTOR = args.overview_detector
-    TENTATIVE = args.tentative
-    if args.all_edges:
-        for cam in EDGE_SIDES:
-            EDGE_SIDES[cam] = ["left", "top", "right", "bottom"]
     if args.out:
         OUT = ROOT / "outputs" / args.out
     if args.zones:
@@ -936,7 +906,7 @@ def main() -> int:
     elif args.stage == "calibrate":
         calibrate(args.only or "N*")
     else:
-        judge(args.only, not args.detail_off, args.sensor, args.label, args.before, args.payments)
+        judge(args.only, not args.detail_off, args.sensor, args.label, args.payments)
     return 0
 
 

@@ -530,17 +530,3 @@ def test_keep_bonus_goes_only_to_the_partner_of_the_previous_window():
         steady.update(float(t))
     assert {l.overview_id for l in steady.links} == {2}
     assert any(l.score > 0.95 for l in steady.links)      # 가산점이 붙은 조각이 있다 (6cm 의 위치 점수는 0.90)
-
-
-def test_hidden_behind_means_the_box_bottom_sits_inside_a_nearer_persons_box():
-    from src.fusion.judge import DualJudge
-
-    behind = (900.0, 105.0, 1257.0, 549.0)                # 3차 C15 9.3초: 허리께에서 잘린 상자
-    front = (953.0, 347.0, 1505.0, 1070.0)                # 그 앞에 선 사람
-    assert DualJudge.hidden_behind(behind, [front])
-    assert not DualJudge.hidden_behind(front, [behind])   # 앞사람은 가리지 않았다
-    assert not DualJudge.hidden_behind(behind, [])
-    beside = (1300.0, 100.0, 1600.0, 560.0)               # 옆에 나란히 — 아래 가운데가 그 상자 밖
-    assert not DualJudge.hidden_behind(behind, [beside])
-    level = (950.0, 120.0, 1300.0, 560.0)                 # 겹치지만 아래 변이 비슷한 높이 (상자 높이의 5% 안) — 앞뒤를 모른다
-    assert not DualJudge.hidden_behind(behind, [level])

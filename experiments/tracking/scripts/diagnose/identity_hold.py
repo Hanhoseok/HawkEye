@@ -1,7 +1,7 @@
-"""신원 보류 두 가지(후속 45) · 관절로 가르기(후속 46) · 건너뛴 번호 다시 판정과 한 신원 한 상자(후속 48)를 저장분으로 켜고 끄며 견준다.
+"""포개진 상자 보류(후속 45) · 관절로 가르기(후속 46) · 한 신원 한 상자(후속 48)를 저장분으로 켜고 끄며 견준다.
 
     python scripts/diagnose/identity_hold.py --shoot 3 grid                      # 기준 후보들을 한 번에 (정상 N 짝 / 전체 따로 집계)
-    python scripts/diagnose/identity_hold.py --shoot 3 try nested=0.7 score=0.4   # 한 조합을 짝별로 자세히 (전체 카메라에만)
+    python scripts/diagnose/identity_hold.py --shoot 3 try nested=0.7             # 한 조합을 짝별로 자세히 (전체 카메라에만)
     python scripts/diagnose/identity_hold.py --shoot 3 try nested=0.7 both=1      # 두 카메라 모두에
     python scripts/diagnose/identity_hold.py --shoot 3 who C03                    # 그 짝 전체 카메라의 신원 흐름 (끔 → 켬)
     python scripts/diagnose/identity_hold.py --shoot 3 links nested=0.7           # 두 화면 짝이 달라지나 (짝 있음 · 끊김 · 짝 바뀜 · 손님 아닌 번호와 맺힘)
@@ -9,12 +9,10 @@
     python scripts/diagnose/identity_hold.py --shoot 3 gaps                       # 포개진 두 상자의 관절이 얼마나 떨어져 있나 (관절 기준의 근거)
     python scripts/diagnose/identity_hold.py --shoot 3 posegrid                   # 포개짐 × 관절 기준 후보를 한 번에 (후속 46)
     python scripts/diagnose/identity_hold.py --shoot 3 try nested=0.7 pose=0.5    # 포개짐 보류 + 관절이 0.5 넘게 떨어지면 다른 사람
-    python scripts/diagnose/identity_hold.py --shoot 3 --base nested=0.7,pose=0.5 try nested=0.7 pose=0.5 jump=1 single=1   # 지금 기본 위에 새 규칙을 얹어 견줌
+    python scripts/diagnose/identity_hold.py --shoot 3 --base nested=0.7,pose=0.5 try nested=0.7 pose=0.5 single=1   # 지금 기본 위에 새 규칙을 얹어 견줌
 
 - nested = identity.nested_hold_overlap (이미 신원이 있는 상자와 포개진 상자에는 새 신원을 만들지 않고 보류)
-- score  = identity.min_identity_score (탐지 점수가 낮은 상자로는 신원을 만들지도 되살리지도 않고 보류)
 - pose   = identity.nested_pose_gap (포개져 있어도 두 상자의 공통 관절이 이만큼 넘게 떨어져 있으면 다른 사람 — 보류하지 않음)
-- jump   = identity.track_jump_recheck (짧게 끊겼다 돌아온 번호의 상자가 끊기기 전 상자와 안 겹치면 다시 판정, 1 = 켬)
 - single = identity.one_box_per_identity (한 장면에 같은 신원은 상자 하나만, 1 = 켬)
 - --base 를 주면 '끔' 대신 그 조합과 견준다 (try · links).
 - 저장분(`dual_eval.py run --record-cache`)이 기본 실행 폴더에 있어야 한다. 다시 계산한 기록은 outputs/hold_<이름>_shoot<N>.
@@ -40,16 +38,15 @@ import dual_eval  # noqa: E402
 import regress  # noqa: E402
 from src.identity.registry import IdentityRegistry  # noqa: E402
 
-KEYS = {"nested": "nested_hold_overlap", "score": "min_identity_score", "pose": "nested_pose_gap",
-        "jump": "track_jump_recheck", "single": "one_box_per_identity"}
-FLAGS = ("jump", "single")
+KEYS = {"nested": "nested_hold_overlap", "pose": "nested_pose_gap", "single": "one_box_per_identity"}
+FLAGS = ("single",)
 """켜고 끄는 값 (1 = 켬)."""
 
 
 def _value(k: str, combo: dict):
     v = combo.get(k, 0.0)
     return bool(v) if k in FLAGS else v
-VALUES = [{"nested": 0.5}, {"nested": 0.7}, {"nested": 0.9}, {"score": 0.3}, {"score": 0.35}, {"score": 0.4}, {"score": 0.5}]
+VALUES = [{"nested": 0.5}, {"nested": 0.7}, {"nested": 0.9}]
 GRID = [{}] + VALUES + [{**v, "both": 1.0} for v in VALUES]
 """both 가 없으면 전체 카메라에만, 있으면 두 카메라 모두에 건다."""
 POSE_GRID = [{}] + [{"nested": n} for n in (0.5, 0.7, 0.9)] + [{"nested": n, "pose": g} for n in (0.5, 0.7, 0.9) for g in (0.3, 0.5, 0.8)]
@@ -97,16 +94,14 @@ def identity_stats(out: Path, pair: str, combo: dict) -> dict:
     for line in path.read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
         by_frame[r["frame"]].append(r)
-    people, rows, held = set(), 0, {"score": 0, "nested": 0, "other": 0}
-    score, nested = combo.get("score", 0.0), combo.get("nested", 0.0)
+    people, rows, held = set(), 0, {"nested": 0, "other": 0}
+    nested = combo.get("nested", 0.0)
     for frame_rows in by_frame.values():
         named = [r["bbox"] for r in frame_rows if r["person_id"] > 0]
         for r in frame_rows:
             if r["person_id"] > 0:
                 people.add(r["person_id"])
                 rows += 1
-            elif score and r["score"] < score:
-                held["score"] += 1
             elif nested and any(IdentityRegistry._nested(r["bbox"], b) >= nested for b in named):   # 관절 기준은 안 봄 (어림)
                 held["nested"] += 1
             else:
@@ -134,7 +129,7 @@ def total(m: dict, pairs: list[str]) -> dict:
         "people": sum(m["modes"]["v"][p]["people_ok"] is True for p in pairs),
         "identities": sum(i["identities"] for i in ids),
         "rows": sum(i["rows"] for i in ids),
-        "held": {k: sum(i["held"][k] for i in ids) for k in ("score", "nested", "other")},
+        "held": {k: sum(i["held"][k] for i in ids) for k in ("nested", "other")},
     }
 
 
@@ -142,7 +137,7 @@ def line(label: str, t: dict, n: int) -> str:
     scores = " ".join(f"{regress.MODE_NAMES[k]} {v}" for k, v in t["score"].items())
     h = t["held"]
     return (f"  {label:22s} 판정 [{scores}] / {n}   손님 수 {t['people']}/{n}   신원 {t['identities']}   "
-            f"신원 붙은 줄 {t['rows']}   보류 줄: 점수 {h['score']} · 포개짐 {h['nested']} · 그 밖 {h['other']}")
+            f"신원 붙은 줄 {t['rows']}   보류 줄: 포개짐 {h['nested']} · 그 밖 {h['other']}")
 
 
 def diff_pairs(base: dict, now: dict) -> list[str]:
@@ -373,7 +368,7 @@ def parse_combo(items: list[str]) -> dict:
     for item in items:
         k, v = item.split("=", 1)
         if k not in (*KEYS, "both"):
-            raise SystemExit(f"{k}: nested · score · pose · jump · single · both")
+            raise SystemExit(f"{k}: nested · pose · single · both")
         combo[k] = float(v)
     return combo
 
@@ -402,8 +397,8 @@ def main() -> int:
         grid(a.shoot, POSE_GRID)
     else:
         if not a.args:
-            ap.error("who <짝> [nested=.. score=..]")
-        who(a.shoot, a.args[0], parse_combo(a.args[1:]) or {"nested": 0.7, "score": 0.4})
+            ap.error("who <짝> [nested=..]")
+        who(a.shoot, a.args[0], parse_combo(a.args[1:]) or {"nested": 0.7})
     return 0
 
 

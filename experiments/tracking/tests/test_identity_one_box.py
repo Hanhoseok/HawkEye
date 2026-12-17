@@ -1,4 +1,4 @@
-"""자리를 건너뛴 추적 번호 다시 판정(identity.track_jump_recheck)과 한 장면 한 신원 한 상자(identity.one_box_per_identity).
+"""한 장면 한 신원 한 상자 (identity.one_box_per_identity).
 
 배경 (3차 T09, 후속 47·48): 창가 그림에 붙어 있던 번호가 0.6초 끊겼다가 문 앞의 진짜 손님에게 붙었다.
 1초가 안 돼 다시 판정하지 않았고, 손님이 '창가 상자의 신원'을 물려받아 그 뒤 창가 상자까지 손님으로 그려졌다.
@@ -69,66 +69,10 @@ def jump(reg: IdentityRegistry, landed=DOOR):
     return ghost, show(reg, 0.7, [(1, landed)])[1]
 
 
-def test_off_by_default_the_jumped_track_inherits_the_identity():
+def test_a_track_that_jumps_after_a_short_gap_inherits_the_identity():
+    """1초 안에 돌아온 번호는 자리가 달라도 신원을 물려받는다 (한계 C-22) — 두 상자가 한 신원을 달면 아래 규칙이 가른다."""
     ghost, landed = jump(registry({WINDOW: axis(0), DOOR: axis(1)}))
     assert landed.person_id == ghost
-
-
-def test_jumped_track_with_a_different_look_becomes_a_new_person():
-    reg = registry({WINDOW: axis(0), DOOR: axis(1)}, track_jump_recheck=True)
-    ghost, landed = jump(reg)
-    assert landed.person_id != ghost and landed.is_new
-    assert reg.jumps and reg.jumps[0]["person"] == ghost
-
-
-def test_jumped_track_gets_no_bonus_from_its_old_identity():
-    # 외형 0.5: 번호·위치 가산점이 있으면 넘는 값(0.45 이상)이지만 생김새만으로는 기준(0.65) 미달 → 새 신원
-    reg = registry({WINDOW: axis(0), DOOR: weak(axis(0), 5, 0.5)}, track_jump_recheck=True, stitch_max_distance=10.0)
-    ghost, landed = jump(reg)
-    assert landed.person_id != ghost
-
-
-def test_jumped_track_that_still_looks_the_same_keeps_the_identity():
-    reg = registry({WINDOW: axis(0), DOOR: weak(axis(0), 5, 0.8)}, track_jump_recheck=True)
-    ghost, landed = jump(reg)
-    assert landed.person_id == ghost and not landed.stitched
-
-
-def test_track_that_returns_overlapping_its_old_box_is_not_rechecked():
-    reg = registry({WINDOW: axis(0), SHIFTED: axis(1)}, track_jump_recheck=True)
-    ghost, landed = jump(reg, landed=SHIFTED)
-    assert landed.person_id == ghost and not reg.jumps
-
-
-def test_continuous_track_is_not_rechecked_even_if_the_box_moves_away():
-    # 끊기지 않고 이어진 번호는 이 규칙의 대상이 아니다 (끊김이 있어야 한다)
-    reg = registry({WINDOW: axis(0), DOOR: axis(1)}, track_jump_recheck=True)
-    ghost = show(reg, 0.0, [(1, WINDOW)])[1].person_id
-    assert show(reg, 0.1, [(1, DOOR)])[1].person_id == ghost
-    assert not reg.jumps
-
-
-def test_long_gap_still_favors_the_old_identity():
-    # 1초 넘게 끊긴 번호는 예전 규칙 그대로 — 원래 신원을 우대해 다시 판정 (C21)
-    reg = registry({WINDOW: axis(0), DOOR: weak(axis(0), 5, 0.5)}, track_jump_recheck=True)
-    ghost = show(reg, 0.0, [(1, WINDOW)])[1].person_id
-    show(reg, 0.1, [(1, WINDOW)])
-    back = show(reg, 3.0, [(1, DOOR)])[1]
-    assert back.person_id == ghost and back.stitched
-
-
-def test_denied_identity_stays_denied_until_the_track_is_named():
-    # 건너뛴 직후 상자가 너무 작아 보류됐다가 커진 뒤에도, 옛 신원의 가산점은 없다
-    tiny = (500.0, 100.0, 520.0, 130.0)
-    looks = {WINDOW: axis(0), tiny: axis(0), DOOR: weak(axis(0), 5, 0.5)}
-    reg = registry(looks, track_jump_recheck=True, stitch_max_distance=10.0)
-    ghost = show(reg, 0.0, [(1, WINDOW)])[1].person_id
-    reg._min_bbox_px = 100.0
-    show(reg, 0.1, [(1, WINDOW)])
-    show(reg, 0.2, [])
-    assert show(reg, 0.3, [(1, tiny)])[1].person_id == -1
-    grown = show(reg, 0.4, [(1, DOOR)])[1]
-    assert grown.person_id not in (-1, ghost)
 
 
 # ---------------------------------------------------------------------- 한 장면 한 신원 한 상자

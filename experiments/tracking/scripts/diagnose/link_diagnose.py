@@ -9,7 +9,7 @@
         try   = 띠 위치(한 줄) / 바닥 위 거리 / 짝 유지를 견준다 (연결·끊김·채점)
         check = 두 명 이상 장면에서 맺은 짝이 '맞는 사람'인가 (발목이 두 화면 모두 보인 조각을 기준으로)
     python scripts/diagnose/link_diagnose.py [--shoot 3] gate   # 손님으로 센 신원만 짝 후보로 삼으면(fusion.link_customers_only) 무엇이 달라지나 (후속 43)
-    python scripts/diagnose/link_diagnose.py [--shoot 3] keep|hidden   # 같은 표로 fusion.keep_bonus_recent_only / fusion.ankle_hidden_behind 끔·켬 (후속 44)
+    python scripts/diagnose/link_diagnose.py [--shoot 3] keep   # 같은 표로 fusion.keep_bonus_recent_only 끔·켬 (후속 44)
 
 아무것도 고치지 않는다 — 설정·기록·코드를 그대로 두고, `try` 의 후보(위치식 바꾸기·짝 유지)는 이 실행 안에서만 바꿔 끼운다.
 영상·모델이 필요 없다. 기록(`outputs/dual_eval_pose3`)만 있으면 된다. `why` 약 1분, `fit` 수 초, `try` 는 후보마다 약 1분.
@@ -708,14 +708,13 @@ def gate(flag: str = "link_customers_only", name: str = "손님만 후보") -> N
     print("판정이 달라진 쌍: " + (", ".join(moved) if moved else "없음"))
 
 
-AB = {"keep": lambda: gate("keep_bonus_recent_only", "가산점은 바로 앞 짝만"),
-      "hidden": lambda: gate("ankle_hidden_behind", "앞사람에 가린 발목 안 믿음")}
+AB = {"keep": lambda: gate("keep_bonus_recent_only", "가산점은 바로 앞 짝만")}
 """끔/켬 견주기 (gate 와 같은 표) — 후속 44."""
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("why", "fit", "try", "check", "gate", "keep", "hidden"))
+    ap.add_argument("what", choices=("why", "fit", "try", "check", "gate", "keep"))
     ap.add_argument("--shoot", type=int, choices=(2, 3, 4), default=2, help="촬영 회차 (기본 2). 3 · 4 = 선반 카메라에도 바닥 지도")
     ap.add_argument("--set", action="append", default=[], metavar="절.키=값", help="why 에서 설정을 바꿔 본다 (예: fusion.position_mode=floor)")
     args = ap.parse_args()

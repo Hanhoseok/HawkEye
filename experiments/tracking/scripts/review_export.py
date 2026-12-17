@@ -80,8 +80,9 @@ dual_eval.DualJudge = _capturing(dual_eval.DualJudge)
 
 def judge_with(run_dir: str, opts: dict, pair: str, base: AppConfig, table: SyncTable, band) -> tuple[dict, object]:
     dual_eval.OUT = ROOT / "outputs" / run_dir
-    dual_eval.OVERVIEW_POSE = bool(opts.get("pose"))
     dual_eval.OVERRIDES = list(opts.get("set") or [])   # 예전 설정 기록은 그때의 발 점(상자)으로
+    if opts.get("pose"):   # 매장 카메라 팔 뻗기를 판정에 넣은 옛 보기
+        dual_eval.OVERRIDES.append("fusion.overview_reach_seconds=0.3")
     b = base
     if opts.get("reach_takes") or opts.get("fusion"):
         from copy import deepcopy
