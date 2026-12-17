@@ -613,7 +613,7 @@ python scripts/dual_eval.py --shoot 3 judge --out dual_eval_shoot3 \
 | 지운 것 | 자리 |
 | --- | --- |
 | 설정 `fusion.overview_dwell` | `src/core/config.py` |
-| 전체 카메라의 머묾을 판정에 넣는 길 (`overview_step` 의 `takes`) | `src/fusion/judge.py` |
+| 전체 카메라의 머묾을 판정에 넣는 길 (`overview_step` 의 `takes`) | `src/fusion/judge/dual.py` |
 | 실시간 파이프라인의 전체 카메라 머묾 감지기 | `src/multicam.py` |
 | 기록의 `angle1/take_candidates.jsonl` 을 판정에 읽는 것 | `scripts/dual_eval.py` |
 | 분석 도구의 '선반 앞 머묾' 줄, '머묾을 쓰던 판정' 보기 | `workbench/analyze.py` · `data.py` |
@@ -645,7 +645,7 @@ python scripts/dual_eval.py --shoot 3 judge --out dual_eval_shoot3 \
 - **바꾸기**: 그 시간을 덮는 선반 방문이 끝나면 먼저 센 것을 지우고 방문의 개수 · 주인으로 바꾼다. 최종 판정은 전과 같다.
 - 3차 기본으로 켰다 (`src/core/profile.py` 의 상품 모델 기록 규칙 — 처음에는 `scripts/dual_eval.py` `use_product_records`). 코드 기본은 꺼짐 (2차는 상품용 모델이 없어 못 쓴다).
 
-자리: `src/fusion/overview_count.py` `HolderTracker.fresh`, `src/fusion/judge.py` `_count_held` · `_settle_held`, `src/risk/customers.py` `HeldItem` · `add_held` · `drop_held`.
+자리: `src/fusion/overview_count.py` `HolderTracker.fresh`, `src/fusion/judge/held.py` `_count_held` · `_settle_held`, `src/risk/customers.py` `HeldItem` · `add_held` · `drop_held`.
 
 ### 결과 (3차 39편, 상품 모델 기록 `dual_eval_shoot3_prod`)
 
