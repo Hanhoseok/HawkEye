@@ -15,7 +15,7 @@
     회차별 경로 · 자리 값   scripts/shoots.py
     영상별 구역 · 장면 시각  scripts/clip_inputs.py (3차부터)
 
-회차 (--shoot, 기본 2) 는 모듈 값 SHOOT · OUT · ZONES · LABELS 에 든다 — set_profile 로 바꾼다. 한 번에 한 회차만 돈다.
+회차 (--shoot, 기본 2) · 기록 폴더 · 구역 · 이번만 바꾸는 값은 RUN (RunSetup) 한 곳에 든다 — 회차는 set_profile 로 바꾼다. 한 번에 한 회차만 돈다.
 
 채점 (한계 A-15): 정답은 정답표 (labels/<회차>/truth.csv) 의 expected 를 읽는다 — 짝 이름 첫 글자가 아니다. 정답표에 없는 짝만
 이름 첫 글자 (T = 절도) 로 대신한다. 판정이 하나도 안 나온 짝은 '판정 없음' 으로 따로 센다. 손님이 돌아와 판정이 바뀐 경우
@@ -31,6 +31,7 @@ import json
 import shutil
 import sys
 from copy import deepcopy
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -54,84 +55,98 @@ from src.zones.floor import FloorMap, FloorZoneMap, detail_floor_map, shelf_imag
 import shoots  # noqa: E402
 import sync_pair  # noqa: E402
 
-SHOOT = shoots.FIRST_DUAL
-"""촬영 회차 — set_profile 로 바꾼다."""
-OUT = shoots.records(SHOOT)
-"""기록 폴더. 기본은 그 회차의 기준 기록 (shoots.RECORDS), --out 으로 바꾼다."""
-ZONES = shoots.zones(SHOOT)
-LABELS = shoots.labels(SHOOT)
-JUDGE_FILE: Path | None = shoots.judge_file(SHOOT)
-"""분석 도구의 '수치 조정' 에서 적용한 판정 값 (절.키: 값). 없으면 규칙 값 그대로. None 이면 읽지 않는다."""
-OVERRIDES: list[str] = []
-"""이번 실행만 바꾸는 값 (--set 절.키=값)."""
-SENSOR_LANES: tuple[str, ...] | None = None
-"""--sensor 에서 쓸 레인 (None = 그 회차의 믿는 레인, shoots.Shoot.sensor_lanes). --sensor-lanes L1,L2"""
-_PAIR_ZONES: dict[str, Path] = {}
+@dataclass
+class RunSetup:
+    """이번 실행이 무엇을 어떤 값으로 채점하나 — 이 파일의 함수들이 함께 읽는 값. 지금 것은 아래 RUN 하나다.
+
+    한 번에 한 회차만 돈다. 회차를 바꿀 때는 set_profile, 나머지 칸은 RUN.<칸> = 값 으로 바꾼다 (--out · --set · --sensor-lanes …).
+    다른 스크립트 (regress · review_export · live_run · 분석 도구) 도 같은 RUN 을 고쳐 쓴다 — 고친 쪽이 끝나면 되돌려 놓는다."""
+    shoot: int
+    """촬영 회차 — set_profile 로 바꾼다."""
+    out: Path
+    """기록 폴더. 기본은 그 회차의 기준 기록 (shoots.RECORDS), --out 으로 바꾼다."""
+    zones: Path
+    """구역 폴더 (floor.yaml · angle0.yaml · band_map.yaml). --zones 로 바꾼다."""
+    labels: Path
+    """라벨 폴더 (truth.csv · sync.csv · payments.csv · sensor/)."""
+    judge_file: Path | None
+    """분석 도구의 '수치 조정' 에서 적용한 판정 값 (절.키: 값). 없으면 규칙 값 그대로. None 이면 읽지 않는다."""
+    overrides: list[str] = field(default_factory=list)
+    """이번 실행만 바꾸는 값 (--set 절.키=값)."""
+    sensor_lanes: tuple[str, ...] | None = None
+    """--sensor 에서 쓸 레인 (None = 그 회차의 믿는 레인, shoots.Shoot.sensor_lanes). --sensor-lanes L1,L2"""
+    identity_check: bool = False
+    """judge 에서 신원 뒤바뀜 확인(RiskEngine consistency)을 켠다 (--identity-check). 실제 파이프라인에는 늘 들어가지만 judge 는
+    지금까지 안 넣었다 — 기본은 그대로 끔 (점수 체계 유지). 값은 실행 때 기록한 angle1/consistency.jsonl 에서 같은 장면의 것을 쓴다."""
+    overview_identity: dict = field(default_factory=dict)
+    """매장 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
+    매장 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
+    live_h: tuple | None = None
+    """실시간 카메라의 자리 (전체 카메라, 선반 카메라) 호모그래피: 영상 픽셀 → 기준 화면 픽셀. BASE_PAIR 의 구역을 이만큼 옮긴다.
+    None 이면 구역을 그린 자리 그대로. set_live_alignment 로 정한다 (scripts/live_align.py 가 첫 장면으로 맞춘 값, 후속 88)."""
+    live_point_h0: object = None
+    """실시간 선반 카메라의 사람 위치(바닥 위의 점)를 **그 회차의 기준 화면**으로 옮기는 호모그래피 (영상 픽셀 → 회차 기준 화면 픽셀).
+    그날의 기준(scripts/live_setup.py, 후속 90)으로 돌릴 때만 준다 — 구역은 그날의 기준 화면에 그려져 있지만 band_map 은 회차의
+    기준 화면 좌표로 맞춘 값이라, 사람 위치는 두 단계(영상 → 그날 기준 → 회차 기준)를 거친다. None 이면 live_h 의 선반 카메라 값."""
+    pair_zones: dict[str, Path] = field(default_factory=dict)
+    """영상마다 옮겨 만든 구역 폴더 (짝 → 경로) — zones_dir 이 한 번 만들고 여기 적어 둔다."""
+
+    @classmethod
+    def of(cls, shoot: int) -> "RunSetup":
+        """그 회차의 기본 경로로 (scripts/shoots.py)."""
+        return cls(shoot, shoots.records(shoot), shoots.zones(shoot), shoots.labels(shoot), shoots.judge_file(shoot))
+
+
+RUN = RunSetup.of(shoots.FIRST_DUAL)
 PAIR_ERRORS = (KeyError, ValueError, FileNotFoundError)
 """한 짝만 실패로 기록하고 넘어갈 오류 (카메라 맞추기 없음 · 장면 수 불일치 · 파일 없음). 2차는 그대로 멈춘다."""
 
 STRIDE = dict(profile.STRIDE)
-OVERVIEW_IDENTITY: dict = {}
-"""매장 카메라의 신원 계층만 바꿀 값 (IdentityConfig 칸 이름 → 값). `--set identity.*` 는 두 카메라 모두에 들어가므로,
-매장 카메라에만 시험할 때 쓴다 (scripts/diagnose/identity_hold.py)."""
 
 
 def per_clip() -> bool:
     """지금 회차가 3차부터의 방식인가 (shoots.per_clip): 영상마다 구역을 옮기고 · 실제 장면 시각을 읽고 · 한 짝이 실패해도 넘어간다."""
-    return shoots.per_clip(SHOOT)
+    return shoots.per_clip(RUN.shoot)
 
 
 def set_profile(shoot: int) -> None:
     """촬영 회차를 바꾼다 — 기록 · 구역 · 라벨 · 적용한 값의 경로가 그 회차 것이 된다 (scripts/shoots.py)."""
-    global SHOOT, OUT, ZONES, LABELS, JUDGE_FILE
-    SHOOT = shoot
-    _PAIR_ZONES.clear()
-    OUT, ZONES, LABELS, JUDGE_FILE = shoots.records(shoot), shoots.zones(shoot), shoots.labels(shoot), shoots.judge_file(shoot)
+    RUN.shoot = shoot
+    RUN.pair_zones.clear()
+    RUN.out, RUN.zones, RUN.labels, RUN.judge_file = shoots.records(shoot), shoots.zones(shoot), shoots.labels(shoot), shoots.judge_file(shoot)
 
 
 def register_file() -> Path:
     """그 회차의 카메라 맞추기 표 (영상마다 카메라가 움직인 만큼 — scripts/sync_floor.py register)."""
-    return shoots.get(SHOOT).sync_out / "register.csv"
+    return shoots.get(RUN.shoot).sync_out / "register.csv"
 
 
 BASE_PAIR = "_base"
 """영상이 아니라 '구역을 그린 기준 화면 자리 그대로'를 뜻하는 이름 (실시간 카메라, scripts/live_run.py — 후속 87)."""
 
 
-LIVE_H: tuple | None = None
-"""실시간 카메라의 자리 (전체 카메라, 선반 카메라) 호모그래피: 영상 픽셀 → 기준 화면 픽셀. BASE_PAIR 의 구역을 이만큼 옮긴다.
-None 이면 구역을 그린 자리 그대로. set_live_alignment 로 정한다 (scripts/live_align.py 가 첫 장면으로 맞춘 값, 후속 88)."""
-
-
-LIVE_POINT_H0 = None
-"""실시간 선반 카메라의 사람 위치(바닥 위의 점)를 **그 회차의 기준 화면**으로 옮기는 호모그래피 (영상 픽셀 → 회차 기준 화면 픽셀).
-그날의 기준(scripts/live_setup.py, 후속 90)으로 돌릴 때만 준다 — 구역은 그날의 기준 화면에 그려져 있지만 band_map 은 회차의
-기준 화면 좌표로 맞춘 값이라, 사람 위치는 두 단계(영상 → 그날 기준 → 회차 기준)를 거친다. None 이면 LIVE_H 의 선반 카메라 값."""
-
-
 def set_live_alignment(h1=None, h0=None, point_h0=None) -> None:
     """실시간 카메라의 자리를 정한다 (둘 다 None 이면 그린 자리 그대로). BASE_PAIR 의 구역을 다음에 새로 만든다."""
-    global LIVE_H, LIVE_POINT_H0
-    LIVE_H = None if h1 is None and h0 is None else (h1, h0)
-    LIVE_POINT_H0 = point_h0
-    _PAIR_ZONES.pop(BASE_PAIR, None)
+    RUN.live_h = None if h1 is None and h0 is None else (h1, h0)
+    RUN.live_point_h0 = point_h0
+    RUN.pair_zones.pop(BASE_PAIR, None)
 
 
 def _live_h() -> tuple:
     import numpy as np
-    return LIVE_H if LIVE_H is not None else (np.eye(3), np.eye(3))
+    return RUN.live_h if RUN.live_h is not None else (np.eye(3), np.eye(3))
 
 
 def zones_dir(pair: str) -> Path:
     """그 짝이 쓸 구역 폴더. 3차는 기본 구역을 그 영상의 카메라 위치로 옮긴 파일을 (한 번 실행에 한 번) 새로 만든다.
-    BASE_PAIR (실시간 카메라) 는 LIVE_H 만큼 옮긴 구역."""
+    BASE_PAIR (실시간 카메라) 는 RUN.live_h 만큼 옮긴 구역."""
     if not per_clip():
-        return ZONES
-    if pair not in _PAIR_ZONES:
+        return RUN.zones
+    if pair not in RUN.pair_zones:
         import clip_inputs
-        _PAIR_ZONES[pair] = clip_inputs.make_pair_zones(pair, OUT / "zones", ZONES,
+        RUN.pair_zones[pair] = clip_inputs.make_pair_zones(pair, RUN.out / "zones", RUN.zones,
                                                         hs=_live_h() if pair == BASE_PAIR else None, register=register_file())
-    return _PAIR_ZONES[pair]
+    return RUN.pair_zones[pair]
 
 
 def detail_point_for(pair: str):
@@ -140,7 +155,7 @@ def detail_point_for(pair: str):
         return None
     import clip_inputs
     if pair == BASE_PAIR:
-        return clip_inputs.detail_point(LIVE_POINT_H0 if LIVE_POINT_H0 is not None else _live_h()[1])
+        return clip_inputs.detail_point(RUN.live_point_h0 if RUN.live_point_h0 is not None else _live_h()[1])
     return clip_inputs.detail_point(clip_inputs.homographies("angle0", register_file())[pair])
 
 
@@ -152,7 +167,7 @@ def kind(pair: str) -> str:
 
 def load_truth(path: Path | None = None) -> dict[str, dict]:
     """정답표: 짝 → {"expected": "HIGH_RISK" | "CLEAR", "people": 손님 수, "set": normal | theft | complex}."""
-    path = path or LABELS / "truth.csv"
+    path = path or RUN.labels / "truth.csv"
     if not path.exists():
         return {}
     with open(path, encoding="utf-8", newline="") as f:
@@ -246,7 +261,7 @@ def print_summary(summary: dict, label: str = "") -> None:
 
 
 def pairs(pattern: str | None) -> list[str]:
-    names = sync_pair.all_pairs(SHOOT)
+    names = sync_pair.all_pairs(RUN.shoot)
     if not pattern:
         return names
     pats = [p.strip() for p in pattern.split(",")]
@@ -262,9 +277,9 @@ def use_inputs(cfg: AppConfig, sensor: bool, payments: bool, lanes: tuple[str, .
     **쓴 레인을 돌려준다 — 센서 입력 (LiveSensorFeed) 에도 이 값을 넘겨야 한다.** 판정 설정에서 뺀 레인의 기록이 입력으로 들어오면
     그 종류는 카메라 개수에 센서 개수가 더해져 두 번 세어진다."""
     if lanes is None and per_clip():
-        lanes = shoots.get(SHOOT).sensor_lanes
-    profile.apply_inputs(cfg, shoots.site(SHOOT), sensor=sensor, payments=payments, lanes=lanes,
-                         keep=frozenset(o.split("=")[0].strip() for o in OVERRIDES))
+        lanes = shoots.get(RUN.shoot).sensor_lanes
+    profile.apply_inputs(cfg, shoots.site(RUN.shoot), sensor=sensor, payments=payments, lanes=lanes,
+                         keep=frozenset(o.split("=")[0].strip() for o in RUN.overrides))
     return lanes
 
 
@@ -292,19 +307,19 @@ def copy_overview_products(source: Path, out: Path) -> list[str]:
 
 def dual_config(base: AppConfig, pair: str, offset_ms: float = 0.0, judge_file=_UNSET, overrides=_UNSET) -> AppConfig:
     """그 짝을 돌릴 설정: 규칙 값 (src/core/profile.py) + 그 회차의 자리 값 + 그 짝의 영상 · 구역 + 적용한 값 + --set.
-    judge_file · overrides 를 안 주면 모듈 값 (JUDGE_FILE · OVERRIDES) 을 쓴다. 주면 그 값으로만 — 모듈 값을 건드리지 않고
+    judge_file · overrides 를 안 주면 RUN 의 값 (RUN.judge_file · RUN.overrides) 을 쓴다. 주면 그 값으로만 — RUN 을 건드리지 않고
     '적용한 값 없이' · '--set 없이' 설정을 보고 싶을 때 (분석 도구의 수치 조정)."""
-    judge_file = JUDGE_FILE if judge_file is _UNSET else judge_file
-    overrides = OVERRIDES if overrides is _UNSET else overrides
+    judge_file = RUN.judge_file if judge_file is _UNSET else judge_file
+    overrides = RUN.overrides if overrides is _UNSET else overrides
     cfg = deepcopy(base)
-    profile.apply_rules(cfg, shoots.site(SHOOT))
+    profile.apply_rules(cfg, shoots.site(RUN.shoot))
     _apply_set(cfg, overrides, early=True)   # 아래에서 이 값을 베껴 쓰는 설정 (진열대 카메라 손 뻗기) 에도 반영되게 먼저 한 번
-    video, ref = sync_pair.pair_files(pair, SHOOT)
+    video, ref = sync_pair.pair_files(pair, RUN.shoot)
     zdir = zones_dir(pair)
     cfg.cameras = [
         CameraConfig("angle1", str(ref), "overview", str(zdir / "floor.yaml"), 0.0, STRIDE["angle1"],
                      profile.OVERVIEW_DETECTOR,
-                     {"edge_sides": list(profile.EDGE_SIDES["angle1"]), **OVERVIEW_IDENTITY}),
+                     {"edge_sides": list(profile.EDGE_SIDES["angle1"]), **RUN.overview_identity}),
         CameraConfig("angle0", str(video), "detail", str(zdir / "angle0.yaml"), offset_ms, STRIDE["angle0"], "yolo-pose",
                      {"edge_sides": list(profile.EDGE_SIDES["angle0"])}),
     ]
@@ -430,7 +445,7 @@ def run(pattern: str | None, record: bool = False, replay_from: Path | None = No
             raise SystemExit(f"선반 물건 탐지 모델이 없습니다: {model} — 3차 기록은 상품 모델로 만듭니다 (저장소에 없는 파일, "
                              "docs/shelf-map.md '3차 기준을 상품 모델 기록으로'). 다른 모델로 돌리려면 --set shelves.model_path=…")
     for pair in names:
-        out = OUT / pair
+        out = RUN.out / pair
         if replay_from is None and (out / ".done").exists():
             print(f"{pair}: 이미 있음 (건너뜀)", flush=True)
             continue
@@ -454,7 +469,7 @@ def run(pattern: str | None, record: bool = False, replay_from: Path | None = No
 
 class PairLog:
     def __init__(self, pair: str) -> None:
-        d = OUT / pair
+        d = RUN.out / pair
         self.pair = pair
         self.meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
         self.ids = {cam: self._by_frame(d / cam / "identities.jsonl") for cam in ("angle0", "angle1")}
@@ -466,7 +481,7 @@ class PairLog:
         """3차부터: 카메라별 실제 장면 시각(ms). 2차: None (번호 ÷ fps)."""
         if per_clip():
             import clip_inputs
-            video, ref = sync_pair.pair_files(pair, SHOOT)
+            video, ref = sync_pair.pair_files(pair, RUN.shoot)
             for cam, path in (("angle0", video), ("angle1", ref)):
                 self.times[cam] = clip_inputs.cached_times(path, d / f"times_{cam}.json", self.meta[cam]["frames"])
         self.app: dict[tuple[str, int], list[tuple[float, np.ndarray]]] = {}
@@ -522,9 +537,6 @@ class PairLog:
 
 # ---------------------------------------------------------------------- 판정 재실행
 
-IDENTITY_CHECK = False
-"""judge 에서 신원 뒤바뀜 확인(RiskEngine consistency)을 켠다 (--identity-check). 실제 파이프라인에는 늘 들어가지만 judge 는
-지금까지 안 넣었다 — 기본은 그대로 끔 (점수 체계 유지). 값은 실행 때 기록한 angle1/consistency.jsonl 에서 같은 장면의 것을 쓴다."""
 LAST_JUDGE: dict = {"rows": [], "failed": [], "skipped": []}
 """마지막 judge 의 결과 — 채점한 짝, 실패한 짝({pair, error}), 기록이 없어 건너뛴 짝. scripts/regress.py 가 본다."""
 
@@ -543,15 +555,15 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     m1, m0 = log.meta["angle1"], log.meta["angle0"]
     fz.resolve(m1["width"], m1["height"])
     # 센서 로그 · 결제 로그를 쓰는지에 따른 설정. lanes = 쓸 레인 (--sensor-lanes, 안 주면 그 회차의 믿는 레인)
-    lanes = use_inputs(cfg, sensor, payments, SENSOR_LANES)
+    lanes = use_inputs(cfg, sensor, payments, RUN.sensor_lanes)
     feed = PaymentFeed.empty()
     if payments:
         from label_payments import load_feed
-        feed = load_feed(pair, LABELS / "payments.csv")   # 결제 라벨 · 결제 로그의 완료된 결제만
+        feed = load_feed(pair, RUN.labels / "payments.csv")   # 결제 라벨 · 결제 로그의 완료된 결제만
     now_frame = {"idx": -1}
     consistency = None
-    if IDENTITY_CHECK:
-        path = OUT / pair / "angle1" / "consistency.jsonl"
+    if RUN.identity_check:
+        path = RUN.out / pair / "angle1" / "consistency.jsonl"
         if not path.exists():
             raise FileNotFoundError(f"{pair}: consistency.jsonl 없음 — --identity-check 는 그 기록이 있는 실행(2026-11-14 이후)에서만")
         values = {(r["frame"], r["person_id"]): r["value"] for r in PairLog._jsonl(path)}
@@ -563,11 +575,11 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     if sensor and per_clip():
         # 실제 센서 로그 (angle0 시각 → +시차 = 공통 시각). 센서 로그가 있는 회차만 — 4 · 5차 (후속 84 · 89)
         import clip_inputs
-        if not shoots.get(SHOOT).sensor:
-            raise ValueError(shoots.NO_SENSOR.format(shoot=SHOOT))
-        sensors = clip_inputs.load_sensor(LABELS / "sensor" / f"{pair}.csv", offset_ms, lanes)
+        if not shoots.get(RUN.shoot).sensor:
+            raise ValueError(shoots.NO_SENSOR.format(shoot=RUN.shoot))
+        sensors = clip_inputs.load_sensor(RUN.labels / "sensor" / f"{pair}.csv", offset_ms, lanes)
     elif sensor:
-        path = LABELS / "fake_sensor" / f"{pair}.csv"
+        path = RUN.labels / "fake_sensor" / f"{pair}.csv"
         if path.exists():
             sensors = load_sensor_events(path)
     floor_raw = yaml.safe_load((zdir / "floor.yaml").read_text(encoding="utf-8")) or {}
@@ -581,7 +593,7 @@ def judge_pair(pair: str, base: AppConfig, offset_ms: float, band_map, use_detai
     products = overview_products(pair) if cfg.fusion.overview_count else None
     shelf_products = None
     if cfg.fusion.item_tracks_detail and cfg.fusion.item_tracks:
-        if (OUT / pair / "angle0" / "product_items.jsonl").exists():
+        if (RUN.out / pair / "angle0" / "product_items.jsonl").exists():
             shelf_products = overview_products(pair, "angle0")
         else:
             # 판정 · 최종 개수는 이 기록이 없어도 같다 (3 · 4차에서 잼) — 방문이 끝나기 전의 임시 개수만 전체 카메라 것으로 남는다
@@ -654,7 +666,7 @@ def overview_products(pair: str, camera: str = "angle1") -> dict[int, list]:
     """전체 카메라 장면 번호 → 그 장면의 상품 상자 (scripts/products/product_overview_items.py 가 만든 angle1/product_items.jsonl).
     fusion.overview_count 를 켰을 때만 읽는다. 없으면 그 짝은 실패로 적힌다 — 조용히 선반 지도 개수로 돌아가지 않게.
     camera="angle0" 이면 선반 카메라의 모든 장면 기록 (같은 스크립트의 --camera angle0, fusion.item_tracks_detail 이 읽는다)."""
-    path = OUT / pair / camera / "product_items.jsonl"
+    path = RUN.out / pair / camera / "product_items.jsonl"
     if camera == "angle0" and not path.exists():
         raise FileNotFoundError(f"{pair}: angle0/product_items.jsonl 없음 — 선반 카메라의 모든 장면 상품 기록은 "
                                 "scripts/products/product_overview_items.py --camera angle0 으로 만든다")
@@ -669,9 +681,9 @@ def overview_products(pair: str, camera: str = "angle1") -> dict[int, list]:
 def load_band_map() -> tuple[float, float]:
     if per_clip():
         import clip_inputs
-        a, b = clip_inputs.load_band_map(ZONES / "band_map.yaml")
+        a, b = clip_inputs.load_band_map(RUN.zones / "band_map.yaml")
         return float(a), float(b)
-    raw = yaml.safe_load((ZONES / "angle0.yaml").read_text(encoding="utf-8"))
+    raw = yaml.safe_load((RUN.zones / "angle0.yaml").read_text(encoding="utf-8"))
     a, b = raw.get("band_map") or (1.0, 0.0)
     return float(a), float(b)
 
@@ -679,7 +691,7 @@ def load_band_map() -> tuple[float, float]:
 def check_payment_labels(todo: list[str], path: Path | None = None) -> list[str]:
     """--payments 전에: 라벨 줄이 없는 짝은 '결제 없음'으로 읽히므로 멈춘다. 확인 안 한 초안 짝 목록을 돌려준다."""
     from label_payments import label_state, load_labels
-    labels = load_labels(path or LABELS / "payments.csv")
+    labels = load_labels(path or RUN.labels / "payments.csv")
     state = {p: label_state(labels, p) for p in todo}
     missing = [p for p, s in state.items() if s == "missing"]
     if missing:
@@ -692,15 +704,15 @@ def check_payment_labels(todo: list[str], path: Path | None = None) -> list[str]
 
 def judge(pattern: str | None, use_detail: bool, sensor: bool, label: str = "", payments: bool = False) -> list[dict]:
     base = AppConfig.load(ROOT / "config.yaml")
-    table = SyncTable.load(LABELS / "sync.csv")
+    table = SyncTable.load(RUN.labels / "sync.csv")
     band = load_band_map()
     truth = load_truth()
     rows, failed, skipped = [], [], []
     LAST_JUDGE.update(rows=rows, failed=failed, skipped=skipped)
     if payments:
-        check_payment_labels([p for p in pairs(pattern) if (OUT / p / ".done").exists()])
+        check_payment_labels([p for p in pairs(pattern) if (RUN.out / p / ".done").exists()])
     for pair in pairs(pattern):
-        if not (OUT / pair / ".done").exists():
+        if not (RUN.out / pair / ".done").exists():
             skipped.append(pair)
             continue
         try:
@@ -727,9 +739,9 @@ def judge(pattern: str | None, use_detail: bool, sensor: bool, label: str = "", 
             for a in r["actions"]:
                 print(f"        행동: {a}")
     name = f"results{('_' + label.strip()) if label.strip() else ''}.json"
-    (OUT / name).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    (RUN.out / name).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     if failed:
-        (OUT / name.replace("results", "failed")).write_text(json.dumps(failed, ensure_ascii=False, indent=1), encoding="utf-8")
+        (RUN.out / name.replace("results", "failed")).write_text(json.dumps(failed, ensure_ascii=False, indent=1), encoding="utf-8")
     return rows
 
 
@@ -782,10 +794,10 @@ def sync(pattern: str | None, max_lag_s: float = 3.0) -> None:
     한 명만 보이는 장면이 적거나(표본 < 60) 상관이 낮으면(< 0.6) 그 값은 믿지 않고
     믿을 만한 짝들의 시차 중앙값을 쓴다 (method=trajectory-fallback).
     """
-    table = SyncTable.load(LABELS / "sync.csv")
+    table = SyncTable.load(RUN.labels / "sync.csv")
     found: dict[str, tuple[float, float, int]] = {}
     for pair in pairs(pattern):
-        if not (OUT / pair / ".done").exists():
+        if not (RUN.out / pair / ".done").exists():
             continue
         row = table.rows.get(pair)
         if row and row.method == "manual":
@@ -804,13 +816,13 @@ def sync(pattern: str | None, max_lag_s: float = 3.0) -> None:
     good = [v[0] for v in found.values() if v[2] >= MIN_SYNC_SAMPLES and v[1] >= MIN_SYNC_CORR]
     fallback = float(np.median(good)) if good else 0.0
     for pair, (lag, corr, n) in found.items():
-        video, ref = sync_pair.pair_files(pair, SHOOT)
+        video, ref = sync_pair.pair_files(pair, RUN.shoot)
         ok = n >= MIN_SYNC_SAMPLES and corr >= MIN_SYNC_CORR
         note = f"손님 위치 상관 {corr:.2f} (표본 {n})" + ("" if ok else f" — 믿기 어려워 중앙값 {fallback:+.0f}ms 사용 (추정 {lag:+.0f}ms)")
         table.upsert(SyncRow(pair, f"1(angle0)/{video.name}", f"1(angle1)/{ref.name}", lag if ok else fallback,
                              "trajectory" if ok else "trajectory-fallback", "", note + " — 확인 필요"))
         print(f"{pair}: {(lag if ok else fallback):+.0f}ms  {note}", flush=True)
-    table.save(LABELS / "sync.csv")
+    table.save(RUN.labels / "sync.csv")
 
 
 SYNC_TRUSTED = ("trajectory", "manual", "audio", "audio+chime", "chime")
@@ -819,10 +831,10 @@ SYNC_TRUSTED = ("trajectory", "manual", "audio", "audio+chime", "chime")
 
 def calibrate(pattern: str = "N*") -> None:
     """정상 영상(한 명)에서 선반 카메라 x → 띠 위치 1차식을 맞춘다 (시차 반영)."""
-    table = SyncTable.load(LABELS / "sync.csv")
+    table = SyncTable.load(RUN.labels / "sync.csv")
     xs_all, ys_all = [], []
     for pair in pairs(pattern):
-        if not (OUT / pair / ".done").exists():
+        if not (RUN.out / pair / ".done").exists():
             continue
         row = table.rows.get(pair)
         if row is None or row.method not in SYNC_TRUSTED:
@@ -846,12 +858,12 @@ def calibrate(pattern: str = "N*") -> None:
     print(f"띠 축 변환: band = {a:.3f}·x + {b:.3f}  (표본 {len(xs)}, 중앙 오차 {np.median(resid):.3f}, 상관 {corr:.2f})")
     if per_clip():
         import clip_inputs
-        clip_inputs.save_band_map(a, b, f"dual_eval.py --shoot {SHOOT} calibrate ({pattern}): 표본 {len(xs)}, 중앙 오차 "
+        clip_inputs.save_band_map(a, b, f"dual_eval.py --shoot {RUN.shoot} calibrate ({pattern}): 표본 {len(xs)}, 중앙 오차 "
                                         f"{np.median(resid):.3f}, 상관 {corr:.2f}. 입력 x = area_setting 좌표로 옮긴 선반 카메라 사람 위치",
-                                  ZONES / "band_map.yaml")
-        _PAIR_ZONES.clear()   # 영상별 구역 파일에 새 band_map 이 들어가게 다음에 다시 만든다
+                                  RUN.zones / "band_map.yaml")
+        RUN.pair_zones.clear()   # 영상별 구역 파일에 새 band_map 이 들어가게 다음에 다시 만든다
         return
-    path = ZONES / "angle0.yaml"
+    path = RUN.zones / "angle0.yaml"
     text = path.read_text(encoding="utf-8")
     lines = [f"band_map: [{a:.4f}, {b:.4f}]" if l.startswith("band_map:") else l for l in text.splitlines()]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -880,25 +892,23 @@ def main() -> int:
     ap.add_argument("--payments", action="store_true",
                     help="계산대 체류 대신 결제 라벨(<라벨 폴더>/payments.csv, scripts/label_payments.py)을 결제 기록으로")
     args = ap.parse_args()
-    global OUT, OVERRIDES, ZONES, IDENTITY_CHECK
     set_profile(args.shoot)
     if args.sensor and per_clip() and not shoots.get(args.shoot).sensor:
         ap.error(shoots.NO_SENSOR.format(shoot=args.shoot))
-    global SENSOR_LANES
-    SENSOR_LANES = tuple(x.strip() for x in args.sensor_lanes.split(",")) if args.sensor_lanes else None
+    RUN.sensor_lanes = tuple(x.strip() for x in args.sensor_lanes.split(",")) if args.sensor_lanes else None
     if args.out:
-        OUT = ROOT / "outputs" / args.out
+        RUN.out = ROOT / "outputs" / args.out
     if args.zones:
-        ZONES = Path(args.zones).resolve()
-    OVERRIDES = args.set
-    IDENTITY_CHECK = args.identity_check
+        RUN.zones = Path(args.zones).resolve()
+    RUN.overrides = args.set
+    RUN.identity_check = args.identity_check
     if args.stage == "run":
         run(args.only, record=args.record_cache)
     elif args.stage == "replay":
         if not args.replay_from or not args.out:
             ap.error("replay 에는 --from <저장분 폴더> 와 --out <쓸 폴더> 가 필요합니다")
         source = ROOT / "outputs" / args.replay_from
-        if source.resolve() == OUT.resolve():
+        if source.resolve() == RUN.out.resolve():
             ap.error("replay 의 --out 은 --from 과 달라야 합니다 (저장분이 있는 기록을 덮어쓰지 않게)")
         run(args.only, replay_from=source)
     elif args.stage == "sync":

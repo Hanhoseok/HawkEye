@@ -170,17 +170,17 @@ def run_mode(shoot: int, mode: str, out: Path | None, sets: list[str], identity_
     spec = MODES[shoot][mode]
     dual_eval.set_profile(shoot)
     if out is not None:
-        dual_eval.OUT = out
-    dual_eval.OVERRIDES = list(sets)
-    dual_eval.SENSOR_LANES = spec.get("lanes")
-    dual_eval.IDENTITY_CHECK = identity_check
+        dual_eval.RUN.out = out
+    dual_eval.RUN.overrides = list(sets)
+    dual_eval.RUN.sensor_lanes = spec.get("lanes")
+    dual_eval.RUN.identity_check = identity_check
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             dual_eval.judge(None, True, spec.get("sensor", False), f"regress_{mode}", spec.get("payments", False))
         last = dual_eval.LAST_JUDGE
         return {"rows": [slim(r) for r in last["rows"] if scored(r)], "failed": list(last["failed"]), "skipped": list(last["skipped"])}
     finally:
-        dual_eval.OVERRIDES, dual_eval.SENSOR_LANES, dual_eval.IDENTITY_CHECK = [], None, False
+        dual_eval.RUN.overrides, dual_eval.RUN.sensor_lanes, dual_eval.RUN.identity_check = [], None, False
 
 
 def replay(shoot: int, sets: list[str]) -> tuple[Path, list[dict]]:
@@ -188,16 +188,16 @@ def replay(shoot: int, sets: list[str]) -> tuple[Path, list[dict]]:
     import dual_eval
 
     dual_eval.set_profile(shoot)
-    source = dual_eval.OUT
+    source = dual_eval.RUN.out
     out = ROOT / "outputs" / f"regress_tmp_shoot{shoot}"
-    dual_eval.OUT = out
-    dual_eval.OVERRIDES = list(sets)
+    dual_eval.RUN.out = out
+    dual_eval.RUN.overrides = list(sets)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             dual_eval.run(None, replay_from=source)
         return out, list(dual_eval.LAST_RUN["failed"])
     finally:
-        dual_eval.OVERRIDES = []
+        dual_eval.RUN.overrides = []
 
 
 def describe(shoot: int, mode: str, d: dict) -> str:

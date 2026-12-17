@@ -103,14 +103,14 @@ def main() -> int:
     args = ap.parse_args()
     dual_eval.set_profile(args.shoot)
     if args.out:
-        dual_eval.OUT = ROOT / "outputs" / args.out
+        dual_eval.RUN.out = ROOT / "outputs" / args.out
     labels = shoots.get(args.shoot).labels
     truth_of = truth_from_logs if (labels / "orders.csv").exists() else truth_from_takes
     table = dual_eval.SyncTable.load(labels / "sync.csv")
     pats = [p.strip() for p in args.only.split(",")]
     ok = {"shelf": 0, "overview": 0}
     n = visits = counted = 0
-    for folder in sorted(p for p in dual_eval.OUT.iterdir() if (p / poi.CAMERA / poi.NAME).exists()):
+    for folder in sorted(p for p in dual_eval.RUN.out.iterdir() if (p / poi.CAMERA / poi.NAME).exists()):
         pair = folder.name
         if not any(fnmatch.fnmatch(pair, p) for p in pats):
             continue

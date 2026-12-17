@@ -104,7 +104,7 @@ class FakeLogs:
         for f in (self.sensor_path, self.payment_path):
             f.write_text("", encoding="utf-8")
         self.rows: list[tuple[float, Path, dict]] = []   # (0점 이후 초, 파일, 줄 내용을 만드는 재료)
-        path = dual_eval.LABELS / "sensor" / f"{pair}.csv"
+        path = dual_eval.RUN.labels / "sensor" / f"{pair}.csv"
         if path.exists():
             with path.open(encoding="utf-8-sig", newline="") as f:
                 for r in csv.DictReader(f):
@@ -116,7 +116,7 @@ class FakeLogs:
                                        "before": int(r["before"]), "after": int(r["after"]),
                                        "start": float(start) - skip["angle0"] / 1000.0 if start else None}))
         from label_payments import load_labels
-        for r in load_labels(dual_eval.LABELS / "payments.csv").get(pair, []):
+        for r in load_labels(dual_eval.RUN.labels / "payments.csv").get(pair, []):
             if r.result == "paid" and r.time_sec is not None:
                 self.rows.append((r.time_sec - skip["angle1"] / 1000.0, self.payment_path,
                                   {"kind": "payment", "items": r.items}))
@@ -211,10 +211,10 @@ def main() -> int:
     if args.files and args.logs:
         ap.error("--files 는 벽시계가 없어서 --logs 와 같이 못 쓴다")
     dual_eval.set_profile(args.shoot)
-    dual_eval.OVERRIDES = args.set
+    dual_eval.RUN.overrides = args.set
     out_root = ROOT / "outputs" / (args.out or f"live_sim_shoot{args.shoot}")
     base = AppConfig.load(ROOT / "config.yaml")
-    table = SyncTable.load(dual_eval.LABELS / "sync.csv")
+    table = SyncTable.load(dual_eval.RUN.labels / "sync.csv")
     truth = dual_eval.load_truth()
     from src.detectors.yolo_detector import build_detector, build_item_detector
     from src.identity.embedder import build_embedder
@@ -248,7 +248,7 @@ def main() -> int:
             import clip_inputs
             video, ref = sync_pair.pair_files(pair, args.shoot)
             for cam, path in (("angle0", video), ("angle1", ref)):
-                times[cam] = clip_inputs.cached_times(path, dual_eval.OUT / pair / f"times_{cam}.json")
+                times[cam] = clip_inputs.cached_times(path, dual_eval.RUN.out / pair / f"times_{cam}.json")
         live: dict[str, LiveSource] = {}
 
         def live_source(self, cam, start_s=None):
@@ -313,7 +313,7 @@ def main() -> int:
         if args.files and pipe.product_detector is not None:
             for cam in stats.frames:
                 row.setdefault("same_products", {})[cam] = same_products(
-                    out_root / pair / cam / "product_items.jsonl", dual_eval.OUT / pair / cam / "product_items.jsonl")
+                    out_root / pair / cam / "product_items.jsonl", dual_eval.RUN.out / pair / cam / "product_items.jsonl")
                 print(f"   상품 상자 {cam}: {row['same_products'][cam]}", flush=True)
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / "results_live.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")

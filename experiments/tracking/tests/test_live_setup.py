@@ -266,7 +266,7 @@ def test_detail_point_reads_through_the_setup_of_the_day():
         point = dual_eval.detail_point_for(dual_eval.BASE_PAIR)
         assert point((950, 100, 970, 500), 1920) == pytest.approx((960 - 192) / 1920)
         dual_eval.set_live_alignment()
-        assert dual_eval.LIVE_POINT_H0 is None
+        assert dual_eval.RUN.live_point_h0 is None
         assert dual_eval.detail_point_for(dual_eval.BASE_PAIR)((950, 100, 970, 500), 1920) == pytest.approx(0.5)
     finally:
         dual_eval.set_live_alignment()

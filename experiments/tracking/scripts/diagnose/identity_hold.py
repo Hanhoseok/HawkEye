@@ -60,7 +60,7 @@ def name_of(combo: dict) -> str:
 
 def sets_of(combo: dict) -> list[str]:
     """--set 목록. 두 값을 늘 적는다 — dual_eval 의 기본이 무엇이든 '끔'은 끔이고, 조합에 없는 값은 0 이다.
-    전체 카메라에만 걸 때는 여기서는 둘 다 0 으로 두고(선반 카메라 몫) 값은 dual_eval.OVERVIEW_IDENTITY 로 건다."""
+    전체 카메라에만 걸 때는 여기서는 둘 다 0 으로 두고(선반 카메라 몫) 값은 dual_eval.RUN.overview_identity 로 건다."""
     both = bool(combo.get("both"))
     return [f"identity.{key}={str(_value(k, combo if both else {})).lower()}" for k, key in KEYS.items()]
 
@@ -73,9 +73,9 @@ def overview_of(combo: dict) -> dict:
 def replay(shoot: int, combo: dict, only: str | None = None) -> Path:
     """그 조합으로 관찰 층을 다시 계산한 폴더. only: 그 짝만."""
     dual_eval.set_profile(shoot)
-    source = dual_eval.OUT
+    source = dual_eval.RUN.out
     out = ROOT / "outputs" / f"hold_{name_of(combo)}_shoot{shoot}"
-    dual_eval.OUT, dual_eval.OVERRIDES, dual_eval.OVERVIEW_IDENTITY = out, sets_of(combo), overview_of(combo)
+    dual_eval.RUN.out, dual_eval.RUN.overrides, dual_eval.RUN.overview_identity = out, sets_of(combo), overview_of(combo)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             dual_eval.run(only, replay_from=source)
@@ -84,7 +84,7 @@ def replay(shoot: int, combo: dict, only: str | None = None) -> Path:
             raise SystemExit("다시 계산 실패: " + "; ".join(f"{f['pair']} ({f['error']})" for f in failed[:5]))
         return out
     finally:
-        dual_eval.OVERRIDES, dual_eval.OVERVIEW_IDENTITY = [], {}
+        dual_eval.RUN.overrides, dual_eval.RUN.overview_identity = [], {}
 
 
 def identity_stats(out: Path, pair: str, combo: dict) -> dict:
@@ -225,7 +225,7 @@ def links(shoot: int, combo: dict, base_combo: dict | None = None) -> None:
     orig_update = ld.cv.CrossViewLinker.update
     for label, out in runs:
         dual_eval.set_profile(shoot)
-        dual_eval.OUT = out
+        dual_eval.RUN.out = out
         rec, seen = ld.Recorder(), {}
         rec.install()
 

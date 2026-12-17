@@ -79,10 +79,10 @@ dual_eval.DualJudge = _capturing(dual_eval.DualJudge)
 
 
 def judge_with(run_dir: str, opts: dict, pair: str, base: AppConfig, table: SyncTable, band) -> tuple[dict, object]:
-    dual_eval.OUT = ROOT / "outputs" / run_dir
-    dual_eval.OVERRIDES = list(opts.get("set") or [])   # 예전 설정 기록은 그때의 발 점(상자)으로
+    dual_eval.RUN.out = ROOT / "outputs" / run_dir
+    dual_eval.RUN.overrides = list(opts.get("set") or [])   # 예전 설정 기록은 그때의 발 점(상자)으로
     if opts.get("pose"):   # 매장 카메라 팔 뻗기를 판정에 넣은 옛 보기
-        dual_eval.OVERRIDES.append("fusion.overview_reach_seconds=0.3")
+        dual_eval.RUN.overrides.append("fusion.overview_reach_seconds=0.3")
     b = base
     if opts.get("reach_takes") or opts.get("fusion"):
         from copy import deepcopy
@@ -92,7 +92,7 @@ def judge_with(run_dir: str, opts: dict, pair: str, base: AppConfig, table: Sync
         for k, v in (opts.get("fusion") or {}).items():
             setattr(b.fusion, k, v)
     # sensor · lanes · payments: 센서 로그 · 결제 기록을 넣은 판정 (4차 보기). 안 주면 지금까지처럼 영상만.
-    dual_eval.SENSOR_LANES = tuple(opts["lanes"]) if opts.get("lanes") else None
+    dual_eval.RUN.sensor_lanes = tuple(opts["lanes"]) if opts.get("lanes") else None
     result = dual_eval.judge_pair(pair, b, table.offset_ms(pair) or 0.0, band,
                                   sensor=bool(opts.get("sensor")), payments=bool(opts.get("payments")))
     return result, _Capture.judge
@@ -345,7 +345,7 @@ def pair_data(key: str, run_dir: str, opts: dict, pair: str, base, table, band, 
     r1 = log.resolver("angle1", m1["frames"])
     r0 = log.resolver("angle0", m0["frames"])
     risk = judge.risk
-    video, ref = sync_pair.pair_files(pair, dual_eval.SHOOT)
+    video, ref = sync_pair.pair_files(pair, dual_eval.RUN.shoot)
 
     def ov_ms(frame):
         return round(log.ms("angle1", frame), 1)
@@ -454,10 +454,10 @@ def main() -> None:
     ap.add_argument("--runs", help="설정 key (쉼표)")
     args = ap.parse_args()
     base = AppConfig.load(ROOT / "config.yaml")
-    table = SyncTable.load(dual_eval.LABELS / "sync.csv")
+    table = SyncTable.load(dual_eval.RUN.labels / "sync.csv")
     band = dual_eval.load_band_map()
     truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
-             for r in csv.DictReader(open(dual_eval.LABELS / "truth.csv", encoding="utf-8"))}
+             for r in csv.DictReader(open(dual_eval.RUN.labels / "truth.csv", encoding="utf-8"))}
     only = set(args.only.split(",")) if args.only else None
     keys = set(args.runs.split(",")) if args.runs else None
     index_path = REVIEW / "data" / "index.json"

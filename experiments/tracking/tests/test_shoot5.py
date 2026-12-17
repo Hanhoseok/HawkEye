@@ -32,12 +32,12 @@ def test_shoot5_points_to_its_own_folders():
 def test_profile_switch_to_shoot5_and_back():
     try:
         DE.set_profile(5)
-        assert DE.SHOOT == 5 and DE.OUT.name == "dual_eval_shoot5"
-        assert DE.ZONES.name == DE.LABELS.name == "store01_shoot5" and DE.JUDGE_FILE.name == "store01_shoot5_judge.yaml"
+        assert DE.RUN.shoot == 5 and DE.RUN.out.name == "dual_eval_shoot5"
+        assert DE.RUN.zones.name == DE.RUN.labels.name == "store01_shoot5" and DE.RUN.judge_file.name == "store01_shoot5_judge.yaml"
         assert DE.register_file().parent.name == "sync_floor_shoot5"
     finally:
         DE.set_profile(2)
-    assert DE.ZONES.name == "store01_dual"
+    assert DE.RUN.zones.name == "store01_dual"
 
 
 def test_sync_floor_switches_to_shoot5_and_back():

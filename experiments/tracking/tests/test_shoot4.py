@@ -63,15 +63,15 @@ def test_sync_pair_names_for_shoot4():
 def test_profile_switch_moves_every_path_and_comes_back():
     try:
         DE.set_profile(4)
-        assert DE.SHOOT == 4 and DE.OUT.name == "dual_eval_shoot4"
-        assert DE.ZONES.name == DE.LABELS.name == "store01_shoot4" and DE.JUDGE_FILE.name == "store01_shoot4_judge.yaml"
+        assert DE.RUN.shoot == 4 and DE.RUN.out.name == "dual_eval_shoot4"
+        assert DE.RUN.zones.name == DE.RUN.labels.name == "store01_shoot4" and DE.RUN.judge_file.name == "store01_shoot4_judge.yaml"
         assert DE.register_file().parent.name == "sync_floor_shoot4"
         DE.set_profile(3)   # 분석 도구는 한 프로그램 안에서 회차를 오간다 — 카메라 맞추기 표도 따라와야 한다
-        assert DE.OUT.name == "dual_eval_shoot3_prod" and DE.LABELS.name == "store01_shoot3"
+        assert DE.RUN.out.name == "dual_eval_shoot3_prod" and DE.RUN.labels.name == "store01_shoot3"
         assert DE.register_file().parent.name == "sync_floor"
     finally:
         DE.set_profile(2)
-    assert DE.ZONES.name == "store01_dual"
+    assert DE.RUN.zones.name == "store01_dual"
 
 
 def test_sync_floor_switches_shoot_and_back():

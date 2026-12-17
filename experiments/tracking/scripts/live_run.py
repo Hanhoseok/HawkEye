@@ -178,8 +178,8 @@ def main() -> int:
     args.shoot = setup["shoot"] if setup is not None else (args.shoot or 4)
     dual_eval.set_profile(args.shoot)
     if setup is not None:
-        dual_eval.ZONES = setup["zones"]   # 그날 자리의 구역 — 영상마다 맞추기(make_pair_zones)의 바탕
-    dual_eval.OVERRIDES = args.set
+        dual_eval.RUN.zones = setup["zones"]   # 그날 자리의 구역 — 영상마다 맞추기(make_pair_zones)의 바탕
+    dual_eval.RUN.overrides = args.set
     pair = dual_eval.BASE_PAIR
     given = dict(spec.partition("=")[::2] for spec in args.camera)
     for name in ("angle1", "angle0"):

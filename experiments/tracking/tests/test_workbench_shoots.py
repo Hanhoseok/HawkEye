@@ -45,9 +45,9 @@ def test_set_profile_switches_the_applied_values_file():
     import dual_eval as de
     try:
         de.set_profile(3)
-        assert de.JUDGE_FILE == PROFILES[3].judge_file and de.OUT == PROFILES[3].records and de.LABELS == PROFILES[3].labels
+        assert de.RUN.judge_file == PROFILES[3].judge_file and de.RUN.out == PROFILES[3].records and de.RUN.labels == PROFILES[3].labels
         de.set_profile(2)
-        assert de.JUDGE_FILE == PROFILES[2].judge_file and de.OUT == PROFILES[2].records
+        assert de.RUN.judge_file == PROFILES[2].judge_file and de.RUN.out == PROFILES[2].records
     finally:
         de.set_profile(2)
 
@@ -141,11 +141,11 @@ def test_engine_points_the_judge_at_the_views_records(other_records):
     assert other_records.records.name == "dual_eval_shoot3" and other_records.records != PROFILES[3].records
     try:
         with Builder(OTHER).engine():
-            assert de.SHOOT == 3 and de.OUT == other_records.records and de.LABELS == PROFILES[3].labels
+            assert de.RUN.shoot == 3 and de.RUN.out == other_records.records and de.RUN.labels == PROFILES[3].labels
         with Builder(3).engine():
-            assert de.SHOOT == 3 and de.OUT == PROFILES[3].records          # 같은 회차라도 기록 폴더가 다르면 다시 맞춘다
+            assert de.RUN.shoot == 3 and de.RUN.out == PROFILES[3].records          # 같은 회차라도 기록 폴더가 다르면 다시 맞춘다
         with Builder(OTHER).engine():
-            assert de.OUT == other_records.records
+            assert de.RUN.out == other_records.records
     finally:
         de.set_profile(2)
 

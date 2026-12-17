@@ -236,7 +236,7 @@ def main_views() -> list[int]:
     return [key for key, p in PROFILES.items() if key == p.shoot]
 
 ENGINE_LOCK = threading.RLock()
-"""판정 코드(scripts/dual_eval.py)는 촬영 회차·기록 폴더를 모듈 값으로 들고 있다 — 한 번에 한 회차만 돌린다.
+"""판정 코드(scripts/dual_eval.py)는 촬영 회차·기록 폴더를 RUN 한 객체로 들고 있다 — 한 번에 한 회차만 돌린다.
 회차별 Builder 가 이 자물쇠 하나를 함께 쓴다."""
 
 
@@ -313,9 +313,9 @@ class Builder:
         """판정 코드를 이 회차로 맞추고 쓴다 (자물쇠를 쥔 채). 판정·설정 읽기·시차 추정은 모두 이 안에서."""
         with self.lock:
             de = self.ctx()["dual_eval"]
-            if de.SHOOT != self.shoot or de.OUT != self.profile.records:
+            if de.RUN.shoot != self.shoot or de.RUN.out != self.profile.records:
                 de.set_profile(self.shoot)
-                de.OUT = self.profile.records      # 같은 회차의 다른 기록 (견줘 보기)
+                de.RUN.out = self.profile.records      # 같은 회차의 다른 기록 (견줘 보기)
             yield de
 
     # -- 판정에 쓰는 것들 (한 번 읽어 둔다)
@@ -444,11 +444,11 @@ class Builder:
         c = self.ctx()
         de, rx = c["dual_eval"], c["review_export"]
         base = c["AppConfig"].load(ROOT / "config.yaml")
-        table = c["SyncTable"].load(de.LABELS / "sync.csv")
+        table = c["SyncTable"].load(de.RUN.labels / "sync.csv")
         band = de.load_band_map()
         truth = {}
-        if (de.LABELS / "truth.csv").exists():      # 정답표에 줄이 없는 짝은 이름 첫 글자로 매긴다 (dual_eval.score) — 5차는 L1 · S1 두 줄만 있다
-            with open(de.LABELS / "truth.csv", encoding="utf-8", newline="") as f:
+        if (de.RUN.labels / "truth.csv").exists():      # 정답표에 줄이 없는 짝은 이름 첫 글자로 매긴다 (dual_eval.score) — 5차는 L1 · S1 두 줄만 있다
+            with open(de.RUN.labels / "truth.csv", encoding="utf-8", newline="") as f:
                 truth = {r["pair"]: {"people": int(r["people"]), "expected": r["expected"], "notes": r["notes"], "set": r["set"]}
                          for r in c["csv"].DictReader(f)}
         run_dir = self.records_dir().name

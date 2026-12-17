@@ -57,7 +57,7 @@ def _mid(keypoints, ids, width: float, height: float) -> tuple[float, float] | N
 
 
 def _done_pairs(pattern: str | None = None) -> list[str]:
-    return [p for p in de.pairs(pattern) if (de.OUT / p / ".done").exists()]
+    return [p for p in de.pairs(pattern) if (de.RUN.out / p / ".done").exists()]
 
 
 # ---------------------------------------------------------------------- why: 조각마다 이유
@@ -238,11 +238,11 @@ def _apply(base: AppConfig, fusion: dict) -> None:
     """이 실행에서만 fusion 설정을 바꾼다. position_mode 는 회차별 기본값(3차 = floor, dual_config)보다 나중에 먹도록 --set 과 같은 길로."""
     for key, value in fusion.items():
         setattr(base.fusion, key, value)
-    de.OVERRIDES[:] = _BASE_SET + [f"fusion.{key}={value}" for key, value in fusion.items()]
+    de.RUN.overrides[:] = _BASE_SET + [f"fusion.{key}={value}" for key, value in fusion.items()]
 
 
 def _judge_all(recorder: Recorder, base: AppConfig, pattern: str | None = None) -> list[dict]:
-    table = SyncTable.load(de.LABELS / "sync.csv")
+    table = SyncTable.load(de.RUN.labels / "sync.csv")
     band, truth = de.load_band_map(), de.load_truth()
     results = []
     for pair in _done_pairs(pattern):
@@ -313,8 +313,8 @@ FEATURES = ("cx", "x1", "x2", "y1", "hipx", "hipy", "shx", "shy", "headx", "head
 
 def collect_samples(pattern: str = "N*", skip: tuple[str, ...] = ("N9",)) -> dict[str, np.ndarray]:
     """한 명만 보이는 장면에서 (전체 카메라 띠 위치, 선반 카메라 값들). 열 순서 = ("band",) + FEATURES. N9 는 두 명이라 뺀다."""
-    table = SyncTable.load(de.LABELS / "sync.csv")
-    floor = FloorMap.load(de.ZONES / "floor.yaml")
+    table = SyncTable.load(de.RUN.labels / "sync.csv")
+    floor = FloorMap.load(de.RUN.zones / "floor.yaml")
     out: dict[str, np.ndarray] = {}
     for pair in _done_pairs(pattern):
         if pair in skip:
@@ -673,7 +673,7 @@ def gate(flag: str = "link_customers_only", name: str = "손님만 후보") -> N
     (off, res_off), (on, res_on) = run(False), run(True)
     people = {r["pair"]: r["people"] for r in res_off}
     solo = {p for p, n in people.items() if p.startswith("N") and n == 1}
-    print(f"{de.SHOOT}차 기록 — 조각 = 선반 카메라 사람 × 0.5초. 정상 한 명 영상 {len(solo)}쌍: {' '.join(sorted(solo))}")
+    print(f"{de.RUN.shoot}차 기록 — 조각 = 선반 카메라 사람 × 0.5초. 정상 한 명 영상 {len(solo)}쌍: {' '.join(sorted(solo))}")
     print(f"  {'':18s} {'조각':>5s} {'짝 있음':>7s} {'끊김':>4s} {'짝 바뀜':>6s} {'손님 아닌 번호와 맺힘':>12s}   채점")
     for label, rec, results, key in (("끔 (지금까지)", off, res_off, "off"), (f"켬 ({name})", on, res_on, "on")):
         for name, keep in (("정상 한 명", lambda p: p in solo), ("전체", lambda p: True)):
@@ -720,7 +720,7 @@ def main() -> int:
     args = ap.parse_args()
     de.set_profile(args.shoot)
     _BASE_SET[:] = args.set
-    de.OVERRIDES[:] = args.set
+    de.RUN.overrides[:] = args.set
     if args.what == "check" and not de.per_clip():
         ap.error("check 는 --shoot 3 · 4 에서만 (두 카메라 모두 바닥 지도가 있어야 기준을 만들 수 있다)")
     if de.per_clip():

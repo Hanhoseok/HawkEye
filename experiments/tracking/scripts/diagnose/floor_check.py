@@ -157,7 +157,7 @@ def feet_of(pair: str) -> list[tuple[float, float, float]]:
     detail = detail_floor_map(yaml.safe_load((zdir / "angle0.yaml").read_text(encoding="utf-8")))
     if detail is None:
         raise ValueError(f"{pair}: 선반 카메라 바닥 지도(floor_calibration)가 없음")
-    offset = SyncTable.load(de.LABELS / "sync.csv").offset_ms(pair) or 0.0
+    offset = SyncTable.load(de.RUN.labels / "sync.csv").offset_ms(pair) or 0.0
     m0, m1 = log.meta["angle0"], log.meta["angle1"]
     seen1 = []
     for idx, obs in sorted(log.ids["angle1"].items()):
@@ -191,7 +191,7 @@ def feet(only: str | None) -> None:
     de.set_profile(3)
     everything, per_pair = [], []
     for pair in de.pairs(only):
-        if not (de.OUT / pair / ".done").exists():
+        if not (de.RUN.out / pair / ".done").exists():
             continue
         try:
             rows = feet_of(pair)

@@ -91,18 +91,18 @@ def test_dual_eval_profile_paths():
     import dual_eval as D
     try:
         D.set_profile(3)
-        assert D.OUT.name == "dual_eval_shoot3_prod" and D.LABELS.name == "store01_shoot3" and D.SHOOT == 3
+        assert D.RUN.out.name == "dual_eval_shoot3_prod" and D.RUN.labels.name == "store01_shoot3" and D.RUN.shoot == 3
     finally:
         D.set_profile(2)
-    assert D.OUT.name == "dual_eval_pose3" and D.ZONES.name == "store01_dual"
-    assert D.zones_dir("N1") == D.ZONES and D.detail_point_for("N1") is None
+    assert D.RUN.out.name == "dual_eval_pose3" and D.RUN.zones.name == "store01_dual"
+    assert D.zones_dir("N1") == D.RUN.zones and D.detail_point_for("N1") is None
 
 
 def test_judge_records_failed_pair_and_keeps_going(tmp_path, monkeypatch):
     import dual_eval as D
     try:
         D.set_profile(3)
-        monkeypatch.setattr(D, "OUT", tmp_path)
+        monkeypatch.setattr(D.RUN, "out", tmp_path)
         for p in ("A01", "B01"):
             (tmp_path / p).mkdir()
             (tmp_path / p / ".done").write_text("ok")
@@ -174,7 +174,7 @@ def test_shoot3_judges_with_the_product_records_and_counts_held_items_at_once():
     assert cfg.fusion.overview_count and cfg.fusion.overview_owner and cfg.fusion.overview_instant
     assert shoots.RECORDS == {2: "dual_eval_pose3", 3: "dual_eval_shoot3_prod", 4: "dual_eval_shoot4",
                               5: "dual_eval_shoot5"}   # 4 · 5차도 상품 모델 기록
-    assert D.OUT.parent == shoots.records(3).parent
+    assert D.RUN.out.parent == shoots.records(3).parent
 
 
 def test_missing_model_names_the_file_that_is_not_there(tmp_path):

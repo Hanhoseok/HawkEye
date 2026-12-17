@@ -140,15 +140,15 @@ def pair_table(rows: list[dict], names: list[str], truth: dict) -> list[str]:
 
 def run(shoot: int, pattern: str | None, show: bool, solo: bool = False, table_too: bool = False) -> None:
     de.set_profile(shoot)
-    table = SyncTable.load(de.LABELS / "sync.csv")
+    table = SyncTable.load(de.RUN.labels / "sync.csv")
     truth = de.load_truth()
-    names = [p for p in de.pairs(pattern) if (de.OUT / p / ".done").exists()]
+    names = [p for p in de.pairs(pattern) if (de.RUN.out / p / ".done").exists()]
     multi = [p for p in names if (truth.get(p, {}).get("people", 2) >= 2) != solo]
     rows = []
     for pair in multi:
         rows += pair_rows(pair, table.offset_ms(pair) or 0.0)
 
-    print(f"\n== {shoot}차 — 기록 {de.OUT.name}, {'한 명만 나오는' if solo else '두 명 이상인'} 영상 {len(multi)}편 (전체 {len(names)}편)")
+    print(f"\n== {shoot}차 — 기록 {de.RUN.out.name}, {'한 명만 나오는' if solo else '두 명 이상인'} 영상 {len(multi)}편 (전체 {len(names)}편)")
     print(f"{'헷갈린 카메라':<10}{'구간':>5}{'시간':>8}   " + "   ".join(f"다른 카메라 {k}" for k in KINDS))
     for cam, label in CAMS.items():
         mine = [r for r in rows if r["cam"] == cam]
